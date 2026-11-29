@@ -48,6 +48,8 @@ export function PartnerTripWorkflowView({ locale, stage }: { locale: "sw" | "en"
   const [error, setError] = React.useState("");
   const [gpsError, setGpsError] = React.useState("");
   const [current, setCurrent] = React.useState<Point | null>(null);
+  const [gpsSpeedKmh, setGpsSpeedKmh] = React.useState<number | null>(null);
+  const [showLiveLocation, setShowLiveLocation] = React.useState(false);
   const [apiPendingOffers, setApiPendingOffers] = React.useState<PendingOffer[] | null>(null);
   const nightMode = false;
   const activeTrip = snapshot?.activeTrip ?? null;
@@ -62,7 +64,10 @@ export function PartnerTripWorkflowView({ locale, stage }: { locale: "sw" | "en"
     ? activeTrip ? { lat: activeTrip.dropoffLat, lng: activeTrip.dropoffLng } : null
     : activeTrip ? { lat: activeTrip.pickupEffectiveLat, lng: activeTrip.pickupEffectiveLng } : null;
   const liveDistanceKm = here && target ? distanceKm(here, target) : null;
-  const liveEtaMinutes = liveDistanceKm === null ? null : Math.max(1, Math.ceil((liveDistanceKm / 22) * 60));
+  const effectiveSpeedKmh = gpsSpeedKmh != null && gpsSpeedKmh >= 3 ? gpsSpeedKmh : 22;
+  const liveEtaMinutes = liveDistanceKm === null
+    ? null
+    : Math.max(1, Math.ceil((liveDistanceKm / effectiveSpeedKmh) * 60));
 
   const refreshPendingOffers = React.useCallback(async () => {
     try {
@@ -92,10 +97,23 @@ export function PartnerTripWorkflowView({ locale, stage }: { locale: "sw" | "en"
   React.useEffect(() => {
     if (stage === "queue" && activeTrip) {
       sessionStorage.setItem("goboda-active-trip", activeTrip.id);
-      const next = activeTrip.status === "ASSIGNED" ? "confirm"
-        : activeTrip.status === "ARRIVED_AT_PICKUP" || activeTrip.status === "IN_PROGRESS" ? "pickup"
+      const next = activeTrip.status === "ASSIGNED" || activeTrip.status === "ARRIVED_AT_PICKUP" ? "confirm"
+        : activeTrip.status === "IN_PROGRESS" || activeTrip.status === "SOS_ACTIVE" ? "pickup"
           : activeTrip.status === "COMPLETED_UNPAID" ? "destination" : null;
       if (next) router.replace(`/partner/trips/${next}/`);
+    }
+  }, [activeTrip?.id, activeTrip?.status, router, stage]);
+
+  React.useEffect(() => {
+    if (!activeTrip || stage === "queue" || stage === "finalize") return;
+    if ((activeTrip.status === "IN_PROGRESS" || activeTrip.status === "SOS_ACTIVE") && stage === "confirm") {
+      router.replace("/partner/trips/pickup/");
+    } else if (activeTrip.status === "COMPLETED_UNPAID" && stage !== "destination") {
+      router.replace("/partner/trips/destination/");
+    } else if (activeTrip.status === "ASSIGNED" && (stage === "pickup" || stage === "destination")) {
+      router.replace("/partner/trips/confirm/");
+    } else if (activeTrip.status === "ARRIVED_AT_PICKUP" && stage === "pickup") {
+      router.replace("/partner/trips/confirm/");
     }
   }, [activeTrip?.id, activeTrip?.status, router, stage]);
 
@@ -126,6 +144,7 @@ export function PartnerTripWorkflowView({ locale, stage }: { locale: "sw" | "en"
     const watch = navigator.geolocation.watchPosition((position) => {
       const point = { lat: position.coords.latitude, lng: position.coords.longitude };
       setCurrent(point);
+      setGpsSpeedKmh(position.coords.speed == null ? null : position.coords.speed * 3.6);
       setGpsError("");
       if (Date.now() - lastSent < 5000) return;
       lastSent = Date.now();
@@ -173,8 +192,10 @@ export function PartnerTripWorkflowView({ locale, stage }: { locale: "sw" | "en"
   }
   async function pickup() {
     if (!activeTrip) return;
-    const arrived = await act("ARRIVE", { tripId: activeTrip.id });
-    if (!arrived) return;
+    if (activeTrip.status === "ASSIGNED") {
+      const arrived = await act("ARRIVE", { tripId: activeTrip.id });
+      if (!arrived) return;
+    }
     const started = await act("START", { tripId: activeTrip.id });
     if (started) router.push("/partner/trips/pickup/");
   }
@@ -229,7 +250,7 @@ export function PartnerTripWorkflowView({ locale, stage }: { locale: "sw" | "en"
         </article>)}
         {!activeTrip && pendingOffers.length === 0 ? <div className="rounded-3xl border border-dashed border-[#17645F]/25 bg-white p-8 text-center"><Route className="mx-auto h-8 w-8 text-[#17645F]" /><p className="mt-3 font-bold">{sw ? "Hakuna ombi jipya kwa sasa" : "No new trip requests right now"}</p><p className="mt-1 text-sm text-[#122927]/60">{sw ? "Ombi likifika, litaonekana hapa moja kwa moja." : "New requests appear here as soon as dispatch sends them."}</p></div> : null}
         <a href={historyUrl} className="block text-center text-sm font-bold text-[#17645F] underline">{sw ? "Tazama historia ya safari" : "View trip history"}</a>
-      </> : stage === "finalize" ? <FinalizeCard locale={locale} /> : activeTrip ? <>
+      </> : stage === "finalize" ? <FinalizeCard locale={locale} /> : snapshot === null ? <div className="flex items-center justify-center gap-3 rounded-3xl border border-[#17645F]/15 bg-white p-8 text-sm text-[#17645F]"><Loader2 className="h-5 w-5 animate-spin" />{sw ? "Inapakia maelezo ya safari..." : "Loading trip details..."}</div> : activeTrip ? <>
         <section className="rounded-3xl border border-[#17645F]/15 bg-white p-5 shadow-sm">
           <div className="flex items-center justify-between gap-2"><div><p className="text-xs font-bold uppercase text-[#17645F]">{activeTrip.tripCode}</p><p className="mt-1 text-lg font-bold">{activeTrip.pickupLabel} → {activeTrip.dropoffLabel}</p></div>{isBodaboda ? <Bike className="h-7 w-7 text-[#17645F]" /> : <CarFront className="h-7 w-7 text-[#B86B2B]" />}</div>
           <div className="mt-4 grid grid-cols-2 gap-3">
@@ -238,21 +259,24 @@ export function PartnerTripWorkflowView({ locale, stage }: { locale: "sw" | "en"
           </div>
           <p className="mt-3 text-[11px] text-[#122927]/55">{sw ? "Umbali na muda husasishwa kutoka eneo la GPS la kifaa." : "Distance and time update from this device’s live GPS position."}</p>
         </section>
-        <button type="button" onClick={() => document.getElementById("partner-live-route-map")?.scrollIntoView({ behavior: "smooth", block: "center" })} className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-[#17645F]/20 bg-white px-4 py-3 text-sm font-bold text-[#17645F]">
-          <MapPin className="h-4 w-4" />{sw ? "Tazama eneo la moja kwa moja" : "View live location"}
+        <button type="button" onClick={() => {
+          const opening = !showLiveLocation;
+          setShowLiveLocation(opening);
+          if (opening) window.setTimeout(() => document.getElementById("partner-live-route-map")?.scrollIntoView({ behavior: "smooth", block: "center" }), 50);
+        }} className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-[#17645F]/20 bg-white px-4 py-3 text-sm font-bold text-[#17645F]">
+          <MapPin className="h-4 w-4" />{showLiveLocation ? (sw ? "Ficha eneo la moja kwa moja" : "Hide live location") : (sw ? "Tazama eneo la moja kwa moja" : "View live location")}
         </button>
-        {target ? <section id="partner-live-route-map" className="overflow-hidden rounded-3xl border border-[#17645F]/15 bg-white shadow-sm">
+        {showLiveLocation && target ? <section id="partner-live-route-map" className="overflow-hidden rounded-3xl border border-[#17645F]/15 bg-white shadow-sm">
           <div className="flex items-center justify-between gap-2 p-4"><div><p className="text-[10px] font-bold uppercase tracking-widest text-[#17645F]">{sw ? "RAMANI YA ENEO LA MOJA KWA MOJA" : "LIVE ROUTE MAP"}</p><p className="mt-1 text-sm font-bold">{stage === "confirm" ? activeTrip.pickupLabel : activeTrip.dropoffLabel}</p></div><MapPin className="h-5 w-5 text-[#B86B2B]" /></div>
           <iframe key={`${here?.lat.toFixed(4)}-${here?.lng.toFixed(4)}-${target.lat}-${target.lng}`} title={sw ? "Ramani ya safari ya moja kwa moja" : "Live trip route map"} src={mapUrl(here, target)} className="h-72 w-full border-0" loading="lazy" referrerPolicy="no-referrer" />
           <div className="flex flex-wrap items-center justify-between gap-2 p-4 text-xs"><span>{here ? (sw ? "Eneo lako la sasa linafuatiliwa" : "Your current location is being tracked") : (sw ? "Inasubiri eneo la GPS…" : "Waiting for GPS location…")}</span>{gpsError && <span className="text-amber-800">{gpsError}</span>}<a target="_blank" rel="noreferrer" className="font-bold text-[#17645F] underline" href={`https://www.google.com/maps/dir/?api=1&origin=${here ? `${here.lat},${here.lng}` : ""}&destination=${target.lat},${target.lng}`}>{sw ? "Fungua maelekezo" : "Open directions"}</a></div>
         </section> : null}
-        {stage === "confirm" ? <ActionButton busy={busy} icon={<Navigation className="h-4 w-4" />} onClick={() => void pickup()} label={sw ? "Nimefika pickup • Anza safari" : "At pickup • Start trip"} />
+        {activeTrip.stops.length > 0 ? <StopItinerary stops={activeTrip.stops} locale={locale} /> : null}
+        {stage === "confirm" ? <ActionButton busy={busy} icon={<Navigation className="h-4 w-4" />} onClick={() => void pickup()} label={activeTrip.status === "ARRIVED_AT_PICKUP" ? (sw ? "Anza safari" : "Start trip") : (sw ? "Nimefika pickup • Anza safari" : "At pickup • Start trip")} />
           : stage === "pickup" ? <>
-            {activeTrip.stops.length > 0 ? <StopItinerary stops={activeTrip.stops} locale={locale} /> : null}
             <section className="rounded-2xl bg-[#17645F]/10 p-4 text-sm"><b>{sw ? "Abiria amepakiwa" : "Passenger picked up"}</b><p className="mt-1 text-[#122927]/70">{sw ? "Fuata eneo la kushukia. Umbali na muda vinabadilika kadiri GPS inavyosasishwa." : "Head to the destination. Distance and ETA update as your GPS location changes."}</p></section>
             <ActionButton busy={busy} icon={<ArrowRight className="h-4 w-4" />} onClick={() => void destination()} label={sw ? "Nimefika mwisho" : "Destination reached"} />
           </> : <>
-            {activeTrip.stops.length > 0 ? <StopItinerary stops={activeTrip.stops} locale={locale} /> : null}
             <section className="rounded-3xl border border-[#17645F]/15 bg-white p-5 shadow-sm"><p className="flex items-center gap-2 text-sm font-bold"><Wallet className="h-4 w-4 text-[#17645F]" />{sw ? "Malipo ya safari" : "Trip payment"}</p><p className="mt-3 font-display text-3xl text-[#17645F]">{formatTzs(activeTrip.finalFareTzs ?? activeTrip.estimatedFareTzs)}</p><p className="mt-1 text-xs text-[#122927]/60">{activeTrip.paymentMethod} · {(activeTrip.distanceMeters / 1000).toFixed(2)} km {activeTrip.durationSeconds > 0 ? `· ${Math.ceil(activeTrip.durationSeconds / 60)} min` : ""}</p><p className="mt-3 text-xs text-[#122927]/60">{sw ? "Thibitisha kupokea malipo ili kufunga safari." : "Confirm receipt of payment to finalize the trip."}</p></section>
             <ActionButton busy={busy} icon={<CheckCircle2 className="h-4 w-4" />} onClick={() => void confirmPayment()} label={sw ? "Nimethibitisha malipo" : "Confirm payment"} />
           </>}

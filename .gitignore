@@ -34,3 +34,4 @@ test-results/
 
 # Local scratch / CLI cache
 work/
+.vercel

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
+import { waitUntil } from "@vercel/functions";
 import { z } from "zod";
 import { getSql } from "@goboda/db";
 import { verifyPartnerRequest } from "../../../../lib/partner-auth";
@@ -192,13 +193,16 @@ export async function POST(request: Request) {
           INSERT INTO notif.messages (user_id, channel, event_subject, locale, title, body, payload, status, provider_ref)
           VALUES (${customer.customerId}::uuid, 'WEB_PUSH', 'trip.operator_confirmed', 'en', ${title}, ${body}, ${JSON.stringify({ tripId: offer.tripId, tripCode: customer.tripCode, operatorName: op?.fullName ?? auth.partner.name, url: `/trips` })}::jsonb, 'SENT', ${`trip-confirmed-${offer.tripId}`})
         `.catch((err) => console.error("Customer trip confirmation notification failed:", err));
-        void deliverWebPushToCustomer(customer.customerId, {
+        waitUntil(deliverWebPushToCustomer(customer.customerId, {
           title,
           body,
           url: "/trips",
           eventSubject: "trip.operator_confirmed",
           data: { tripId: offer.tripId, tripCode: customer.tripCode },
-        }).catch(() => null);
+        }).catch((err) => {
+          console.error("Customer trip confirmation push failed:", err);
+          return null;
+        }));
       }
 
       return NextResponse.json({ accepted: true, tripId: offer.tripId });
