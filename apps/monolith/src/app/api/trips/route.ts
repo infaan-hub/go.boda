@@ -298,7 +298,7 @@ export async function POST(request: Request) {
     const trip = inserted[0]!;
     const tripId = String(trip.id);
 
-    // 4. Fan out live dispatch offers to up to 5 nearby online Riders/Drivers
+    // 4. Fan out live dispatch offers to up to 5 nearby online Riders/Drivers (real operators prioritized)
     const candidates = (await sql`
       SELECT
         operator_id AS "operatorId",
@@ -310,6 +310,7 @@ export async function POST(request: Request) {
         AND is_online = TRUE
         AND is_busy = FALSE
       ORDER BY
+        is_demo ASC,
         ST_DistanceSphere(geom, ST_SetSRID(ST_MakePoint(${effLng}, ${effLat}), 4326)) ASC,
         last_seen_at DESC,
         rating_avg DESC

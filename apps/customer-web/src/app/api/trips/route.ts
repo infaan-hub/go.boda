@@ -341,7 +341,7 @@ export async function POST(request: Request) {
       WHERE transport_type = ${d.transportType}
         AND is_online = TRUE
         AND is_busy = FALSE
-      ORDER BY geom <-> ST_SetSRID(ST_MakePoint(${effLng}, ${effLat}), 4326)
+      ORDER BY is_demo ASC, geom <-> ST_SetSRID(ST_MakePoint(${effLng}, ${effLat}), 4326)
       LIMIT 5
     `) as Array<{ operatorId: string; distanceMeters: number }>;
 
