@@ -240,7 +240,14 @@ export function PartnerTripWorkflowView({ locale, stage }: { locale: "sw" | "en"
         {activeTrip ? <section className="rounded-3xl border border-[#17645F]/15 bg-white p-5 shadow-sm">
           <p className="text-xs font-bold uppercase text-[#17645F]">{activeTrip.tripCode} · {activeTrip.status.replaceAll("_", " ")}</p>
           <p className="mt-3 text-sm">{activeTrip.pickupLabel} → {activeTrip.dropoffLabel}</p>
-          <button className="mt-4 inline-flex items-center gap-2 rounded-xl bg-[#17645F] px-4 py-3 text-sm font-bold text-white" onClick={() => router.push(`/partner/trips/${activeTrip.status === "ASSIGNED" ? "confirm" : activeTrip.status === "COMPLETED_UNPAID" ? "destination" : "pickup"}/`)}>{sw ? "Endelea na safari" : "Continue trip"}<ArrowRight className="h-4 w-4" /></button>
+          <button className="mt-4 inline-flex items-center gap-2 rounded-xl bg-[#17645F] px-4 py-3 text-sm font-bold text-white" onClick={() => {
+            const next = activeTrip.status === "ASSIGNED" || activeTrip.status === "ARRIVED_AT_PICKUP"
+              ? "confirm"
+              : activeTrip.status === "COMPLETED_UNPAID"
+                ? "destination"
+                : "pickup";
+            router.push(`/partner/trips/${next}/`);
+          }}>{sw ? "Endelea na safari" : "Continue trip"}<ArrowRight className="h-4 w-4" /></button>
         </section> : null}
         {pendingOffers.map((offer) => <article key={offer.offerId} className="space-y-4 rounded-3xl border border-[#17645F]/15 bg-white p-5 shadow-sm">
           <div className="flex items-center justify-between"><span className="font-mono text-sm font-extrabold">{offer.tripCode}</span><span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-900">{sw ? "INASUBIRI" : "PENDING"}</span></div>

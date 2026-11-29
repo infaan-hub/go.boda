@@ -9,6 +9,7 @@ import { checkDatabaseHealth, getSql } from "@goboda/db";
 import { EVENT_SUBJECTS } from "@goboda/events";
 import { createLogger, REQUEST_ID_HEADER } from "@goboda/logger";
 import {
+  computeRoadRoute,
   getOperatorTitle,
   PLATFORM_FINANCE,
   TransportType,
@@ -177,9 +178,15 @@ async function findCandidatesExpandingRadius(params: {
 
     if (rows.length > 0) {
       // Composite ranking: Proximity 60% + Rating 25% + Idle Fairness 15%
-      const scored = rows
-        .map((c) => {
-          const proximityScore = Math.max(0, 1 - c.distanceMeters / radiusMeters);
+      // Proximity + ETA now use the OSRM road-following distance, not straight-line.
+      const scored = (await Promise.all(
+        rows.map(async (c) => {
+          const route = await computeRoadRoute(
+            { lat: c.lat, lng: c.lng },
+            { lat: params.lat, lng: params.lng }
+          );
+          const distanceMeters = route.distanceMeters;
+          const proximityScore = Math.max(0, 1 - distanceMeters / radiusMeters);
           const ratingScore = Math.min(1, c.ratingAvg / 5);
           const idleScore = Math.min(1, Math.max(0, c.idleSeconds) / 1800);
           const matchScore = Number(
@@ -187,10 +194,12 @@ async function findCandidatesExpandingRadius(params: {
           );
           return {
             ...c,
-            etaMinutes: estimateArrivalMinutes(c.distanceMeters, c.transportType),
+            distanceMeters,
+            etaMinutes: estimateArrivalMinutes(distanceMeters, c.transportType),
             matchScore,
           };
         })
+      ))
         .sort((a, b) => b.matchScore - a.matchScore)
         .slice(0, params.limit);
 

@@ -254,6 +254,67 @@ export function formatTzs(amount: number): string {
   return `TZS ${Math.round(amount).toLocaleString("en-US")}`;
 }
 
+/**
+ * Great-circle (straight-line) distance between two coordinates in meters.
+ * Used ONLY as a fallback when the OSRM road network is unreachable.
+ */
+export function haversineMeters(a: Coordinates, b: Coordinates): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const R = 6371000;
+  const dLat = toRad(b.lat - a.lat);
+  const dLng = toRad(b.lng - a.lng);
+  const s =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.atan2(Math.sqrt(s), Math.sqrt(1 - s));
+}
+
+export interface RoadRouteResult {
+  distanceMeters: number;
+  durationSeconds: number;
+  source: "osrm" | "haversine-fallback";
+}
+
+/**
+ * Road-following route measurement between two coordinates.
+ * Uses the OSRM public server (`/route/v1/driving`) so distances follow the
+ * actual main + minor road network instead of a straight-line (great-circle) cut.
+ * Falls back to a road-detour haversine estimate when routing is unavailable.
+ */
+export async function computeRoadRoute(
+  from: Coordinates,
+  to: Coordinates,
+  osrmBaseUrl: string = "https://router.project-osrm.org"
+): Promise<RoadRouteResult> {
+  try {
+    const res = await fetch(
+      `${osrmBaseUrl}/route/v1/driving/${from.lng},${from.lat};${to.lng},${to.lat}?overview=simplified&geometries=geojson`,
+      { cache: "no-store", signal: AbortSignal.timeout(3000) }
+    );
+    if (res.ok) {
+      const json = (await res.json()) as {
+        routes?: Array<{ distance: number; duration: number }>;
+      };
+      const first = json.routes?.[0];
+      if (first && first.distance > 0) {
+        return {
+          distanceMeters: Math.round(first.distance),
+          durationSeconds: Math.round(first.duration),
+          source: "osrm",
+        };
+      }
+    }
+  } catch {
+    // Fall back to the road-detour estimate below.
+  }
+  const roadMeters = Math.max(200, Math.round(haversineMeters(from, to) * 1.35));
+  return {
+    distanceMeters: roadMeters,
+    durationSeconds: Math.max(60, Math.round(roadMeters / 7.5)),
+    source: "haversine-fallback",
+  };
+}
+
 export const MICROSERVICES_REGISTRY = [
   { id: "auth-service", name: "Auth Service" },
   { id: "operator-service", name: "Operator Service" },

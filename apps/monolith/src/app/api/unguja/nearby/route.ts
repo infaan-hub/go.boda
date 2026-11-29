@@ -1,15 +1,12 @@
 import { NextResponse } from "next/server";
 import { getSql } from "@goboda/db";
-import { TransportType, UNGUJA_GEO } from "@goboda/shared-types";
+import { computeRoadRoute, TransportType, UNGUJA_GEO } from "@goboda/shared-types";
 
 export const dynamic = "force-dynamic";
 
 function estimateEta(distanceMeters: number, type: TransportType): number {
-  // Combine exact crow-flight distance with an Unguja road detour factor and
-  // typical in-town speeds; straight-line distance alone understates travel time.
-  const roadDistanceMeters = distanceMeters * 1.3;
   const speedMetersPerMinute = type === TransportType.BODABODA ? 360 : 300;
-  return Math.max(1, Math.ceil(roadDistanceMeters / speedMetersPerMinute));
+  return Math.max(1, Math.ceil(distanceMeters / speedMetersPerMinute));
 }
 
 export async function GET(request: Request) {
@@ -53,21 +50,8 @@ export async function GET(request: Request) {
       LIMIT 30
     `;
 
-    const countRows = await sql`
-      SELECT
-        COUNT(*) FILTER (WHERE transport_type = 'BODABODA')::int AS bodabodas,
-        COUNT(*) FILTER (WHERE transport_type = 'BAJAJI')::int AS bajajis,
-        (MIN(ST_DistanceSphere(geom, ST_SetSRID(ST_MakePoint(${lng}, ${lat}), 4326)))
-          FILTER (WHERE transport_type = 'BODABODA'))::int AS "nearestBodabodaMeters",
-        (MIN(ST_DistanceSphere(geom, ST_SetSRID(ST_MakePoint(${lng}, ${lat}), 4326)))
-          FILTER (WHERE transport_type = 'BAJAJI'))::int AS "nearestBajajiMeters"
-      FROM location.operator_positions
-      WHERE is_online = TRUE
-        AND is_busy = FALSE
-    `;
-
-    const vehicles = (
-      rows as Array<{
+    const scoredVehicles = await Promise.all(
+      (rows as Array<{
         operatorId: string;
         transportType: TransportType;
         operatorTitle: "RIDER" | "DRIVER";
@@ -79,10 +63,10 @@ export async function GET(request: Request) {
         isDemo: boolean;
         lastSeenAt: string | Date;
         distanceMeters: number;
-      }>
-    )
-      .map((v) => {
-        const etaMinutes = estimateEta(v.distanceMeters, v.transportType);
+      }>).map(async (v) => {
+        // Road-following distance (main + minor roads via OSRM), not straight-line.
+        const route = await computeRoadRoute({ lat: v.lat, lng: v.lng }, { lat, lng });
+        const etaMinutes = estimateEta(route.distanceMeters, v.transportType);
         const secondsSinceUpdate = Math.max(
           0,
           (Date.now() - new Date(v.lastSeenAt).getTime()) / 1000
@@ -92,19 +76,21 @@ export async function GET(request: Request) {
           etaMinutes * 0.7 +
           (secondsSinceUpdate / 90) * 0.3 -
           (Number(v.ratingAvg) || 0) * 0.08;
-        return {
-          vehicle: { ...v, etaMinutes },
-          matchScore,
-        };
+        return { vehicle: { ...v, distanceMeters: route.distanceMeters, etaMinutes }, matchScore };
       })
+    );
+    const vehicles = scoredVehicles
       .sort((a, b) => a.matchScore - b.matchScore)
       .map(({ vehicle }) => vehicle);
 
-    const counts = countRows[0] as {
-      bodabodas: number;
-      bajajis: number;
-      nearestBodabodaMeters: number | null;
-      nearestBajajiMeters: number | null;
+    const bodabodas = vehicles.filter((v) => v.transportType === TransportType.BODABODA);
+    const bajajis = vehicles.filter((v) => v.transportType === TransportType.BAJAJI);
+
+    const counts = {
+      bodabodas: bodabodas.length,
+      bajajis: bajajis.length,
+      nearestBodabodaMeters: bodabodas[0]?.distanceMeters ?? null,
+      nearestBajajiMeters: bajajis[0]?.distanceMeters ?? null,
     };
 
     return NextResponse.json({

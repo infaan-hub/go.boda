@@ -8,6 +8,7 @@ import { z } from "zod";
 import { checkDatabaseHealth, getSql } from "@goboda/db";
 import { createLogger, REQUEST_ID_HEADER } from "@goboda/logger";
 import {
+  computeRoadRoute,
   getOperatorTitle,
   TransportType,
   transportTypeSchema,
@@ -203,8 +204,8 @@ app.get("/api/v1/nearby", async (request, reply) => {
     LIMIT 30
   `;
 
-  const vehicles = (
-    rows as Array<{
+  const vehicles = await Promise.all(
+    (rows as Array<{
       operatorId: string;
       transportType: TransportType;
       operatorTitle: "RIDER" | "DRIVER";
@@ -215,11 +216,16 @@ app.get("/api/v1/nearby", async (request, reply) => {
       ratingAvg: number;
       isDemo: boolean;
       distanceMeters: number;
-    }>
-  ).map((v) => ({
-    ...v,
-    etaMinutes: estimateArrivalMinutes(v.distanceMeters, v.transportType),
-  }));
+    }>).map(async (v) => {
+      // Road-following distance (OSRM main/minor roads), not straight-line.
+      const route = await computeRoadRoute({ lat: v.lat, lng: v.lng }, { lat, lng });
+      return {
+        ...v,
+        distanceMeters: route.distanceMeters,
+        etaMinutes: estimateArrivalMinutes(route.distanceMeters, v.transportType),
+      };
+    })
+  );
 
   const bodabodas = vehicles.filter(
     (v) => v.transportType === TransportType.BODABODA
@@ -414,33 +420,37 @@ app.post("/api/v1/location/internal/candidates", async (request, reply) => {
   `;
 
   const scored = (
-    rows as Array<{
-      operatorId: string;
-      transportType: TransportType;
-      operatorTitle: string;
-      plateNumber: string;
-      homeKituo: string;
-      lat: number;
-      lng: number;
-      ratingAvg: number;
-      idleSeconds: number;
-      distanceMeters: number;
-    }>
-  )
-    .map((c) => {
-      const proximityScore = Math.max(0, 1 - c.distanceMeters / radiusMeters);
-      const ratingScore = Math.min(1, c.ratingAvg / 5);
-      const idleScore = Math.min(1, Math.max(0, c.idleSeconds) / 1800);
-      const matchScore = Number(
-        (proximityScore * 0.6 + ratingScore * 0.25 + idleScore * 0.15).toFixed(4)
-      );
-      return {
-        ...c,
-        etaMinutes: estimateArrivalMinutes(c.distanceMeters, c.transportType),
-        matchScore,
-      };
-    })
-    .sort((a, b) => b.matchScore - a.matchScore);
+    await Promise.all(
+      (rows as Array<{
+        operatorId: string;
+        transportType: TransportType;
+        operatorTitle: string;
+        plateNumber: string;
+        homeKituo: string;
+        lat: number;
+        lng: number;
+        ratingAvg: number;
+        idleSeconds: number;
+        distanceMeters: number;
+      }>).map(async (c) => {
+        // Road-following distance (OSRM main/minor roads), not straight-line.
+        const route = await computeRoadRoute({ lat: c.lat, lng: c.lng }, { lat: d.lat, lng: d.lng });
+        const distanceMeters = route.distanceMeters;
+        const proximityScore = Math.max(0, 1 - distanceMeters / radiusMeters);
+        const ratingScore = Math.min(1, c.ratingAvg / 5);
+        const idleScore = Math.min(1, Math.max(0, c.idleSeconds) / 1800);
+        const matchScore = Number(
+          (proximityScore * 0.6 + ratingScore * 0.25 + idleScore * 0.15).toFixed(4)
+        );
+        return {
+          ...c,
+          distanceMeters,
+          etaMinutes: estimateArrivalMinutes(distanceMeters, c.transportType),
+          matchScore,
+        };
+      })
+    )
+  ).sort((a, b) => b.matchScore - a.matchScore);
 
   return reply.code(200).send({
     transportType: d.transportType,

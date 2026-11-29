@@ -6,6 +6,7 @@ import { emitCustomerRealtimeEvent } from "@/lib/customer-realtime";
 import {
   DEFAULT_TARIFFS_TZS,
   PLATFORM_FINANCE,
+  computeRoadRoute,
   getOperatorTitle,
   paymentMethodSchema,
   transportTypeSchema,
@@ -37,20 +38,6 @@ const createTripSchema = z.object({
   paymentMethod: paymentMethodSchema.default("CASH"),
   promoCode: z.string().trim().max(32).optional(),
 });
-
-function haversineMeters(
-  a: { lat: number; lng: number },
-  b: { lat: number; lng: number }
-): number {
-  const toRad = (deg: number) => (deg * Math.PI) / 180;
-  const R = 6371000;
-  const dLat = toRad(b.lat - a.lat);
-  const dLng = toRad(b.lng - a.lng);
-  const s =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.sin(dLng / 2) ** 2;
-  return Math.round(2 * R * Math.atan2(Math.sqrt(s), Math.sqrt(1 - s)));
-}
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
@@ -171,19 +158,21 @@ export async function POST(request: Request) {
       }
     }
 
-    // Multi-leg distance: effective pickup -> stops -> dropoff
+    // Multi-leg road-following distance: effective pickup -> stops -> dropoff
     const legPoints: Array<{ lat: number; lng: number }> = [
       { lat: effLat, lng: effLng },
       ...d.stops.map((s) => ({ lat: s.lat, lng: s.lng })),
       { lat: d.dropoff.lat, lng: d.dropoff.lng },
     ];
-    let straightMeters = 0;
+    let roadDistanceMeters = 0;
+    let roadDurationSeconds = 0;
     for (let i = 0; i < legPoints.length - 1; i++) {
-      straightMeters += haversineMeters(legPoints[i]!, legPoints[i + 1]!);
+      const route = await computeRoadRoute(legPoints[i]!, legPoints[i + 1]!);
+      roadDistanceMeters += route.distanceMeters;
+      roadDurationSeconds += route.durationSeconds;
     }
-    straightMeters = Math.max(400, straightMeters);
-    const distanceMeters = Math.round(straightMeters * 1.24);
-    const durationSeconds = Math.max(180, Math.round((distanceMeters / 1000 / 24) * 3600));
+    const distanceMeters = Math.max(400, Math.round(roadDistanceMeters));
+    const durationSeconds = Math.max(180, Math.round(roadDurationSeconds));
 
     // 2. Live Upfront TZS Tariff + Optional Promo
     const tariffRows = (await sql`
@@ -331,23 +320,48 @@ export async function POST(request: Request) {
 
     emitCustomerRealtimeEvent({ customerId, tripId, reason: "trip_created" });
 
-    // 4. Fan out live dispatch offers to up to 5 nearby online Riders/Drivers
+    // 4. Fan out live dispatch offers to up to 10 nearby online Riders/Drivers
+    //    Road-following distance (OSRM) per candidate — no straight-line measurement.
 
-    const candidates = (await sql`
+    const candidateRows = (await sql`
       SELECT
         operator_id AS "operatorId",
-        ROUND(ST_DistanceSphere(geom, ST_SetSRID(ST_MakePoint(${effLng}, ${effLat}), 4326)))::int AS "distanceMeters"
+        transport_type AS "transportType",
+        rating_avg AS "ratingAvg",
+        last_seen_at AS "lastSeenAt",
+        lat,
+        lng
       FROM location.operator_positions
       WHERE transport_type = ${d.transportType}
         AND is_online = TRUE
         AND is_busy = FALSE
       ORDER BY is_demo ASC, geom <-> ST_SetSRID(ST_MakePoint(${effLng}, ${effLat}), 4326)
       LIMIT 10
-    `) as Array<{ operatorId: string; distanceMeters: number }>;
+    `) as Array<{
+      operatorId: string;
+      transportType: "BODABODA" | "BAJAJI";
+      ratingAvg: number;
+      lastSeenAt: Date | string;
+      lat: number;
+      lng: number;
+    }>;
+
+    const candidates = await Promise.all(
+      candidateRows.map(async (c) => {
+        const route = await computeRoadRoute(
+          { lat: c.lat, lng: c.lng },
+          { lat: effLat, lng: effLng }
+        );
+        const eta = Math.max(
+          1,
+          Math.ceil(route.distanceMeters / (c.transportType === "BODABODA" ? 430 : 350))
+        );
+        return { operatorId: c.operatorId, transportType: c.transportType, distanceMeters: route.distanceMeters, eta };
+      })
+    );
 
     const expiresAt = new Date(Date.now() + 90 * 1000).toISOString();
     for (const c of candidates) {
-      const eta = Math.max(1, Math.ceil(c.distanceMeters / (d.transportType === "BODABODA" ? 430 : 350)));
       await sql`
         INSERT INTO dispatch.offers (
           trip_id, operator_id, transport_type, operator_title,
@@ -356,7 +370,7 @@ export async function POST(request: Request) {
         )
         VALUES (
           ${tripId}::uuid, ${c.operatorId}::uuid, ${d.transportType}, ${operatorTitle},
-          5.0, 1, 0.9, ${c.distanceMeters}, ${eta},
+          5.0, 1, 0.9, ${c.distanceMeters}, ${c.eta},
           ${d.pickupLabel}, ${d.dropoffLabel}, ${estimatedFareTzs}, ${d.paymentMethod},
           'PENDING', ${expiresAt}::timestamptz
         )

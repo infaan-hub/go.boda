@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSql } from "@goboda/db";
-import { TransportType, UNGUJA_GEO } from "@goboda/shared-types";
+import { computeRoadRoute, TransportType, UNGUJA_GEO } from "@goboda/shared-types";
 
 export const dynamic = "force-dynamic";
 
@@ -63,8 +63,8 @@ export async function GET(request: Request) {
       LIMIT 30
     `;
 
-    const vehicles = (
-      rows as Array<{
+    const vehicles = await Promise.all(
+      (rows as Array<{
         operatorId: string;
         transportType: TransportType;
         operatorTitle: "RIDER" | "DRIVER";
@@ -75,11 +75,16 @@ export async function GET(request: Request) {
         ratingAvg: number;
         isDemo: boolean;
         distanceMeters: number;
-      }>
-    ).map((v) => ({
-      ...v,
-      etaMinutes: estimateEta(v.distanceMeters, v.transportType),
-    }));
+      }>).map(async (v) => {
+        // Road-following distance (main + minor roads via OSRM), not straight-line.
+        const route = await computeRoadRoute({ lat: v.lat, lng: v.lng }, { lat, lng });
+        return {
+          ...v,
+          distanceMeters: route.distanceMeters,
+          etaMinutes: estimateEta(route.distanceMeters, v.transportType),
+        };
+      })
+    );
 
     const bodabodas = vehicles.filter((v) => v.transportType === "BODABODA");
     const bajajis = vehicles.filter((v) => v.transportType === "BAJAJI");

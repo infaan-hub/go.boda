@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getSql } from "@goboda/db";
 import {
+  computeRoadRoute,
   DEFAULT_TARIFFS_TZS,
   PLATFORM_FINANCE,
 } from "@goboda/shared-types";
@@ -124,13 +125,10 @@ export async function POST(request: Request) {
       }
     }
 
-    const straightMeters = Math.max(
-      400,
-      haversineMeters({ lat: effLat, lng: effLng }, d.dropoff)
-    );
-    const distanceMeters = Math.round(straightMeters * 1.24);
+    const route = await computeRoadRoute({ lat: effLat, lng: effLng }, d.dropoff);
+    const distanceMeters = Math.max(400, Math.round(route.distanceMeters));
     const distanceKm = Number((distanceMeters / 1000).toFixed(2));
-    const durationMinutes = Math.max(3, Math.round((distanceKm / 24) * 60));
+    const durationMinutes = Math.max(3, Math.round(route.durationSeconds / 60));
 
     // 2. Load live Neon tariffs + optional promo
     const [tariffRows, promoRows] = await Promise.all([
