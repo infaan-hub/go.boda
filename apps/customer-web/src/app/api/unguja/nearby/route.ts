@@ -60,11 +60,6 @@ export async function GET(request: Request) {
       WHERE is_online = TRUE
         AND is_busy = FALSE
         AND (is_demo = TRUE OR last_seen_at > NOW() - INTERVAL '90 seconds')
-        AND ST_DWithin(
-          geom::geography,
-          ST_SetSRID(ST_MakePoint(${lng}, ${lat}), 4326)::geography,
-          ${radiusMeters}
-        )
       ORDER BY geom <-> ST_SetSRID(ST_MakePoint(${lng}, ${lat}), 4326)
       LIMIT 30
     `;
