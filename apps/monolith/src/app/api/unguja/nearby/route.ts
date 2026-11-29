@@ -47,7 +47,6 @@ export async function GET(request: Request) {
       FROM location.operator_positions
       WHERE is_online = TRUE
         AND is_busy = FALSE
-        AND (is_demo = TRUE OR last_seen_at > NOW() - INTERVAL '90 seconds')
       ORDER BY
         ST_DistanceSphere(geom, ST_SetSRID(ST_MakePoint(${lng}, ${lat}), 4326)) ASC,
         rating_avg DESC
@@ -65,7 +64,6 @@ export async function GET(request: Request) {
       FROM location.operator_positions
       WHERE is_online = TRUE
         AND is_busy = FALSE
-        AND (is_demo = TRUE OR last_seen_at > NOW() - INTERVAL '90 seconds')
     `;
 
     const vehicles = (
