@@ -87,6 +87,8 @@ function PartnerTripsContent({
   const [data, setData] = React.useState<TripHistoryPayload | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [refreshing, setRefreshing] = React.useState(false);
+  const [offerBusy, setOfferBusy] = React.useState(false);
+  const [statusNotice, setStatusNotice] = React.useState<string | null>(null);
 
   const loadTrips = React.useCallback(
     async (silent = false) => {
@@ -108,6 +110,49 @@ function PartnerTripsContent({
     },
     [range, statusFilter]
   );
+
+  const handleAcceptOffer = async (offerId: string) => {
+    setOfferBusy(true);
+    setStatusNotice(null);
+    try {
+      const res = await fetch("/api/partner/trip-action", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "ACCEPT_OFFER", offerId }),
+      });
+      if (!res.ok) {
+        const err = (await res.json().catch(() => null)) as { message?: string } | null;
+        setStatusNotice(
+          err?.message ||
+            (sw ? "Ombi hili limechukuliwa tayari." : "This offer is no longer available.")
+        );
+        await loadTrips(true);
+        return;
+      }
+      setStatusNotice(sw ? "Safari imekubaliwa!" : "Trip accepted!");
+      await loadTrips(true);
+    } finally {
+      setOfferBusy(false);
+    }
+  };
+
+  const handleDeclineOffer = async (offerId: string) => {
+    setOfferBusy(true);
+    setStatusNotice(null);
+    try {
+      await fetch("/api/partner/trip-action", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "DECLINE_OFFER", offerId }),
+      }).catch(() => null);
+      await loadTrips(true);
+      setStatusNotice(
+        sw ? "Ombi limekataliwa." : "Offer declined."
+      );
+    } finally {
+      setOfferBusy(false);
+    }
+  };
 
   React.useEffect(() => {
     void loadTrips(false);
@@ -326,6 +371,62 @@ function PartnerTripsContent({
           </p>
         </div>
       </div>
+
+      {/* Pending trip requests (live from dispatch.offers) */}
+      {(snapshot?.pendingOffers?.length ?? 0) > 0 ? (
+        <div className="space-y-3">
+          <p className="text-xs font-bold uppercase tracking-wide text-[#17645F]/70">
+            {sw ? "Maombi ya safari (yanasubiri)" : "Pending trip requests"}
+          </p>
+          {snapshot!.pendingOffers.map((offer) => (
+            <div
+              key={offer.offerId}
+              className={cn(
+                "rounded-3xl border p-4 space-y-3",
+                nightMode
+                  ? "border-[#F5F0E8]/15 bg-[#1E2433]"
+                  : "border-[#17645F]/15 bg-white"
+              )}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <Badge tone="amber">
+                  {offer.tripCode}
+                </Badge>
+                <span className="text-xs font-bold text-[#17645F]">
+                  {formatTzs(offer.estimatedFareTzs)}
+                </span>
+              </div>
+              <div className="text-sm font-semibold text-[#122927]">
+                {offer.pickupLabel} → {offer.dropoffLabel}
+              </div>
+              <div className="text-xs text-[#17645F]/70">
+                {offer.distanceMeters}m • {offer.etaMinutes} min ETA
+              </div>
+              {statusNotice ? (
+                <p className="text-xs text-[#17645F]/70">{statusNotice}</p>
+              ) : null}
+              <div className="flex gap-2">
+                <Button
+                  size="sm"
+                  variant="primary"
+                  disabled={offerBusy}
+                  onClick={() => void handleAcceptOffer(offer.offerId)}
+                >
+                  {sw ? "Kubali" : "Accept"}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={offerBusy}
+                  onClick={() => void handleDeclineOffer(offer.offerId)}
+                >
+                  {sw ? "Kataa" : "Decline"}
+                </Button>
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : null}
 
       {/* Trip Receipts List */}
       {loading ? (
