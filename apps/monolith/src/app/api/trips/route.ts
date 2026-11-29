@@ -86,7 +86,7 @@ export async function GET(request: Request) {
   if (!auth.ok) return auth.response;
   const customerId = auth.customer.id;
   try {
-    const sql = getSql(process.env.ADMIN_DATABASE_URL ?? process.env.PARTNER_DATABASE_URL ?? process.env.DATABASE_URL);
+    const sql = getSql(process.env.DATABASE_URL ?? process.env.ADMIN_DATABASE_URL ?? process.env.PARTNER_DATABASE_URL);
     const rows = customerId
       ? await sql`
           SELECT
@@ -151,7 +151,7 @@ export async function POST(request: Request) {
 
   const d = parsed.data;
   try {
-    const sql = getSql(process.env.ADMIN_DATABASE_URL ?? process.env.PARTNER_DATABASE_URL ?? process.env.DATABASE_URL);
+    const sql = getSql(process.env.DATABASE_URL ?? process.env.ADMIN_DATABASE_URL ?? process.env.PARTNER_DATABASE_URL);
 
     // 1. Keep the exact selected pickup and validate both points against Unguja.
     const geoCheck = (await sql`
@@ -298,69 +298,54 @@ export async function POST(request: Request) {
     const trip = inserted[0]!;
     const tripId = String(trip.id);
 
-    // 4. Fan out live dispatch offers to up to 5 nearby online Riders/Drivers (real operators prioritized)
-    const candidates = (await sql`
-      SELECT
-        operator_id AS "operatorId",
-        rating_avg AS "ratingAvg",
-        last_seen_at AS "lastSeenAt",
-        ROUND(ST_DistanceSphere(geom, ST_SetSRID(ST_MakePoint(${effLng}, ${effLat}), 4326)))::int AS "distanceMeters"
-      FROM location.operator_positions
-      WHERE transport_type = ${d.transportType}
-        AND is_online = TRUE
-        AND is_busy = FALSE
-      ORDER BY
-        is_demo ASC,
-        ST_DistanceSphere(geom, ST_SetSRID(ST_MakePoint(${effLng}, ${effLat}), 4326)) ASC,
-        last_seen_at DESC,
-        rating_avg DESC
-      LIMIT 10
-    `) as Array<{
-      operatorId: string;
-      ratingAvg: number;
-      lastSeenAt: string | Date;
-      distanceMeters: number;
-    }>;
-
-    const expiresAt = new Date(Date.now() + 30 * 1000).toISOString();
-    for (const c of candidates) {
-      const eta = Math.max(
-        1,
-        Math.ceil(
-          (c.distanceMeters * 1.3) /
-            (d.transportType === "BODABODA" ? 360 : 300)
-        )
-      );
-      const gpsAgeSeconds = Math.max(
-        0,
-        (Date.now() - new Date(c.lastSeenAt).getTime()) / 1000
-      );
-      const matchScore = Math.max(
-        0,
-        Math.min(
+    // Fan out a persistent offer to every real, online, available operator in the requested category.
+    const offerCounts = (await sql`
+      WITH raw_candidates AS (
+        SELECT p.operator_id, p.transport_type, p.operator_title, p.rating_avg,
+               ROUND(ST_DistanceSphere(
+                 p.geom,
+                 ST_SetSRID(ST_MakePoint(${effLng}, ${effLat}), 4326)
+               ))::int AS distance_meters,
+               GREATEST(0, EXTRACT(EPOCH FROM (NOW() - p.last_seen_at)))::float8 AS gps_age_seconds
+        FROM location.operator_positions p
+        WHERE p.transport_type = ${d.transportType}
+          AND p.is_online = TRUE
+          AND p.is_busy = FALSE
+          AND p.is_demo = FALSE
+        ORDER BY ST_DistanceSphere(
+          p.geom,
+          ST_SetSRID(ST_MakePoint(${effLng}, ${effLat}), 4326)
+        ) ASC
+      ), candidates AS (
+        SELECT *, GREATEST(
           1,
-          1 -
-            0.65 * (c.distanceMeters / 1500) -
-            0.2 * (gpsAgeSeconds / 90) +
-            0.15 * ((Math.min(5, Number(c.ratingAvg) || 0) - 3) / 2)
-        )
-      );
-      await sql`
+          CEIL((distance_meters * 1.3) / CASE WHEN transport_type = 'BODABODA' THEN 360.0 ELSE 300.0 END)
+        )::int AS eta_minutes
+        FROM raw_candidates
+      ), inserted AS (
         INSERT INTO dispatch.offers (
           trip_id, operator_id, transport_type, operator_title,
           search_radius_km, round_number, match_score, distance_meters, eta_minutes,
           pickup_label, dropoff_label, estimated_fare_tzs, payment_method, status, expires_at
         )
-        VALUES (
-          ${tripId}::uuid, ${c.operatorId}::uuid, ${d.transportType}, ${operatorTitle},
-          1.5, 1, ${matchScore}, ${c.distanceMeters}, ${eta},
-          ${d.pickupLabel}, ${d.dropoffLabel}, ${estimatedFareTzs}, ${d.paymentMethod},
-          'PENDING', ${expiresAt}::timestamptz
-        )
-      `;
-    }
+        SELECT
+          ${tripId}::uuid, operator_id, transport_type, operator_title,
+          100.0, 1,
+          GREATEST(0, LEAST(1,
+            1 - 0.65 * (distance_meters / 100000.0)
+              - 0.2 * (gps_age_seconds / 86400.0)
+              + 0.15 * ((LEAST(5, COALESCE(rating_avg, 0)) - 3) / 2.0)
+          )),
+          distance_meters, eta_minutes, ${d.pickupLabel}, ${d.dropoffLabel},
+          ${estimatedFareTzs}, ${d.paymentMethod}, 'PENDING', NOW() + INTERVAL '100 years'
+        FROM candidates
+        RETURNING id
+      )
+      SELECT COUNT(*)::int AS count FROM inserted
+    `) as Array<{ count: number }>;
+    const offersDispatched = Number(offerCounts[0]?.count ?? 0);
 
-    if (candidates.length > 0) {
+    if (offersDispatched > 0) {
       await sql`
         UPDATE trip.trips SET status = 'OFFERED_TO_OPERATOR', updated_at = NOW()
         WHERE id = ${tripId}::uuid
@@ -372,7 +357,7 @@ export async function POST(request: Request) {
       {
         created: true,
         trip,
-        offersDispatched: candidates.length,
+        offersDispatched,
       },
       { status: 201 }
     );

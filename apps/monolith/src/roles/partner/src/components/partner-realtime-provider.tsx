@@ -475,6 +475,53 @@ export function PartnerRealtimeProvider({
     };
   }, [enabled, applyIncomingSnapshot, refreshNow]);
 
+  // Keep GPS fresh on every partner page while availability is online.
+  const partnerIsOnline = Boolean(snapshot?.profile?.isOnline);
+  React.useEffect(() => {
+    if (!enabled || !partnerIsOnline || typeof navigator === "undefined") return;
+
+    let requestInFlight = false;
+    const refreshLocation = () => {
+      if (requestInFlight || !navigator.geolocation) return;
+      requestInFlight = true;
+      navigator.geolocation.getCurrentPosition(
+        async (position) => {
+          try {
+            await fetch("/api/partner/location", {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({
+                lat: position.coords.latitude,
+                lng: position.coords.longitude,
+              }),
+            });
+          } catch {
+            // Retry on the next heartbeat or when the partner returns to this tab.
+          } finally {
+            requestInFlight = false;
+          }
+        },
+        () => {
+          requestInFlight = false;
+        },
+        { enableHighAccuracy: true, maximumAge: 10_000, timeout: 15_000 }
+      );
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") refreshLocation();
+    };
+
+    refreshLocation();
+    const interval = window.setInterval(refreshLocation, 25_000);
+    window.addEventListener("focus", refreshLocation);
+    document.addEventListener("visibilitychange", handleVisibility);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener("focus", refreshLocation);
+      document.removeEventListener("visibilitychange", handleVisibility);
+    };
+  }, [enabled, partnerIsOnline]);
+
   // Auto-dismiss live toast after 7 seconds
   React.useEffect(() => {
     if (!toast) return;

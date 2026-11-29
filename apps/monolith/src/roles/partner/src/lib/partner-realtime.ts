@@ -404,9 +404,7 @@ export async function buildPartnerRealtimeSnapshot(
         WHERE o.operator_id = ${operatorId}::uuid
           AND o.transport_type = ${assignedTransportType}
           AND o.status = 'PENDING'
-          AND o.expires_at > NOW()
         ORDER BY o.created_at DESC
-        LIMIT 5
       `,
       sql`
         SELECT t.id,

@@ -118,21 +118,38 @@ export async function POST(request: Request) {
         );
       }
 
-      // Atomic first-accept-wins lock
-      const lockRows = await sql`
-        INSERT INTO dispatch.trip_locks (trip_id, assigned_operator_id, offer_id)
-        VALUES (${offer.tripId}::uuid, ${operatorId}::uuid, ${offer.id}::uuid)
-        ON CONFLICT (trip_id) DO NOTHING
-        RETURNING trip_id
-      `;
-      if (lockRows.length === 0) {
-        return NextResponse.json({ error: "TRIP_ALREADY_ASSIGNED" }, { status: 409 });
-      }
-
-      await Promise.all([
-        sql`UPDATE dispatch.offers SET status = 'ACCEPTED', responded_at = NOW() WHERE id = ${offer.id}::uuid`,
-        sql`UPDATE dispatch.offers SET status = 'SUPERSEDED', responded_at = NOW() WHERE trip_id = ${offer.tripId}::uuid AND id <> ${offer.id}::uuid AND status = 'PENDING'`,
-        sql`
+      // Lock the offer and trip, award the trip, and supersede every other offer in one statement.
+      const acceptanceRows = await sql`
+        WITH eligible AS MATERIALIZED (
+          SELECT o.trip_id
+          FROM dispatch.offers o
+          JOIN trip.trips t ON t.id = o.trip_id
+          WHERE o.id = ${offer.id}::uuid
+            AND o.operator_id = ${operatorId}::uuid
+            AND o.status = 'PENDING'
+            AND t.status IN ('SEARCHING', 'OFFERED_TO_OPERATOR', 'NO_OPERATOR_FOUND')
+          FOR UPDATE OF o, t
+        ), acquired_lock AS (
+          INSERT INTO dispatch.trip_locks (trip_id, assigned_operator_id, offer_id)
+          SELECT trip_id, ${operatorId}::uuid, ${offer.id}::uuid FROM eligible
+          ON CONFLICT (trip_id) DO NOTHING
+          RETURNING trip_id
+        ), accepted_offer AS (
+          UPDATE dispatch.offers o
+          SET status = 'ACCEPTED', responded_at = NOW()
+          WHERE o.id = ${offer.id}::uuid
+            AND o.status = 'PENDING'
+            AND EXISTS (SELECT 1 FROM acquired_lock)
+          RETURNING o.trip_id
+        ), superseded_offers AS (
+          UPDATE dispatch.offers o
+          SET status = 'SUPERSEDED', responded_at = NOW()
+          WHERE o.id <> ${offer.id}::uuid
+            AND o.status = 'PENDING'
+            AND (o.trip_id = ${offer.tripId}::uuid OR o.operator_id = ${operatorId}::uuid)
+            AND EXISTS (SELECT 1 FROM accepted_offer)
+          RETURNING o.id
+        ), assigned_trip AS (
           UPDATE trip.trips
           SET status = 'ASSIGNED',
               operator_id = ${operatorId}::uuid,
@@ -142,16 +159,23 @@ export async function POST(request: Request) {
               assigned_at = NOW(),
               updated_at = NOW()
           WHERE id = ${offer.tripId}::uuid
-        `,
-        sql`
+            AND EXISTS (SELECT 1 FROM accepted_offer)
+          RETURNING id
+        ), busy_operator AS (
           UPDATE location.operator_positions
           SET is_busy = TRUE, active_trip_id = ${offer.tripId}::uuid, last_seen_at = NOW()
           WHERE operator_id = ${operatorId}::uuid
-        `,
-      ]);
+            AND EXISTS (SELECT 1 FROM assigned_trip)
+          RETURNING operator_id
+        )
+        SELECT id FROM assigned_trip
+      `;
+      if (acceptanceRows.length === 0) {
+        return NextResponse.json({ error: "TRIP_ALREADY_ASSIGNED" }, { status: 409 });
+      }
 
       emitPartnerRealtimeEvent({
-        operatorId,
+        transportType: offer.transportType === "BAJAJI" ? "BAJAJI" : "BODABODA",
         reason: "offer_accepted",
       });
 

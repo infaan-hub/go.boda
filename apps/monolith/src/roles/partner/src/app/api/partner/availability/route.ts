@@ -142,6 +142,70 @@ export async function POST(request: Request) {
         last_seen_at = NOW()
     `;
 
+    if (d.isOnline) {
+      await sql`
+        WITH pending_trips AS (
+          SELECT t.id AS trip_id, t.transport_type, t.operator_title,
+                 t.pickup_effective_lat, t.pickup_effective_lng,
+                 t.pickup_label, t.dropoff_label, t.estimated_fare_tzs,
+                 t.payment_method, p.rating_avg,
+                 ROUND(ST_DistanceSphere(
+                   p.geom,
+                   ST_SetSRID(ST_MakePoint(t.pickup_effective_lng, t.pickup_effective_lat), 4326)
+                 ))::int AS distance_meters,
+                 GREATEST(0, EXTRACT(EPOCH FROM (NOW() - p.last_seen_at)))::float8 AS gps_age_seconds,
+                 GREATEST(
+                   1,
+                   COALESCE((SELECT MAX(o.round_number) FROM dispatch.offers o WHERE o.trip_id = t.id), 0) + 1
+                 )::int AS round_number
+          FROM trip.trips t
+          JOIN location.operator_positions p ON p.operator_id = ${operatorId}::uuid
+          WHERE t.transport_type = ${profile.transportType}
+            AND t.status IN ('SEARCHING', 'OFFERED_TO_OPERATOR', 'NO_OPERATOR_FOUND')
+            AND p.is_online = TRUE
+            AND p.is_busy = FALSE
+            AND p.is_demo = FALSE
+            AND NOT EXISTS (
+              SELECT 1 FROM dispatch.offers prior
+              WHERE prior.trip_id = t.id AND prior.operator_id = ${operatorId}::uuid
+            )
+        ), inserted AS (
+          INSERT INTO dispatch.offers (
+            trip_id, operator_id, transport_type, operator_title,
+            search_radius_km, round_number, match_score, distance_meters, eta_minutes,
+            pickup_label, dropoff_label, estimated_fare_tzs, payment_method, status, expires_at
+          )
+          SELECT
+            trip_id, ${operatorId}::uuid, transport_type, operator_title,
+            100.0, round_number,
+            GREATEST(0, LEAST(1,
+              1 - 0.65 * (distance_meters / 100000.0)
+                - 0.2 * (gps_age_seconds / 86400.0)
+                + 0.15 * ((LEAST(5, COALESCE(rating_avg, 0)) - 3) / 2.0)
+            )),
+            distance_meters,
+            GREATEST(
+              1,
+              CEIL((distance_meters * 1.3) / CASE WHEN transport_type = 'BODABODA' THEN 360.0 ELSE 300.0 END)
+            )::int,
+            pickup_label, dropoff_label, estimated_fare_tzs, payment_method,
+            'PENDING', NOW() + INTERVAL '100 years'
+          FROM pending_trips
+          RETURNING trip_id
+        )
+        UPDATE trip.trips t
+        SET status = 'OFFERED_TO_OPERATOR', updated_at = NOW()
+        WHERE t.id IN (SELECT trip_id FROM inserted)
+          AND t.status IN ('SEARCHING', 'NO_OPERATOR_FOUND')
+      `;
+    } else {
+      await sql`
+        UPDATE dispatch.offers
+        SET status = 'SUPERSEDED', responded_at = NOW()
+        WHERE operator_id = ${operatorId}::uuid AND status = 'PENDING'
+      `;
+    }
+
     emitPartnerRealtimeEvent({
       operatorId,
       transportType: profile.transportType,

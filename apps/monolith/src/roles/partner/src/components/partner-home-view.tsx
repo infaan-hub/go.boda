@@ -172,7 +172,6 @@ function PartnerHomeContent({
   const [incomingOffer, setIncomingOffer] = React.useState<DemoOffer | null>(
     null
   );
-  const [offerSecondsLeft, setOfferSecondsLeft] = React.useState(20);
   const [statusNotice, setStatusNotice] = React.useState<string | null>(null);
 
   const [activeTrip, setActiveTrip] = React.useState<DemoOffer | null>(null);
@@ -222,77 +221,6 @@ function PartnerHomeContent({
       sentinel?.release().catch(() => {});
     };
   }, [isOnline]);
-
-  // Keep an idle online operator's GPS fresh so dispatch can still find them.
-  React.useEffect(() => {
-    if (!isOnline || page !== "shift") return;
-    let stopped = false;
-    let requestInFlight = false;
-
-    const refreshLocation = () => {
-      if (requestInFlight || typeof navigator === "undefined" || !navigator.geolocation) {
-        return;
-      }
-      requestInFlight = true;
-      navigator.geolocation.getCurrentPosition(
-        async (position) => {
-          try {
-            const response = await fetch("/api/partner/location", {
-              method: "POST",
-              headers: { "content-type": "application/json" },
-              body: JSON.stringify({
-                lat: position.coords.latitude,
-                lng: position.coords.longitude,
-              }),
-            });
-            if (!response.ok && response.status !== 409 && !stopped) {
-              setStatusNotice(
-                locale === "sw"
-                  ? "Washa GPS na ruhusa ya eneo ili uweze kupokea safari."
-                  : "Keep GPS and location permission enabled to receive trip requests."
-              );
-            }
-          } catch {
-            // Keep online state; the next location heartbeat will retry.
-          } finally {
-            requestInFlight = false;
-          }
-        },
-        () => {
-          requestInFlight = false;
-          if (!stopped) {
-            setStatusNotice(
-              locale === "sw"
-                ? "Washa GPS na ruhusa ya eneo ili uweze kupokea safari."
-                : "Keep GPS and location permission enabled to receive trip requests."
-            );
-          }
-        },
-        { enableHighAccuracy: true, maximumAge: 10_000, timeout: 15_000 }
-      );
-    };
-
-    refreshLocation();
-    const interval = window.setInterval(refreshLocation, 25_000);
-    return () => {
-      stopped = true;
-      window.clearInterval(interval);
-    };
-  }, [isOnline, page, locale]);
-
-  // 20-second dispatch offer countdown
-  React.useEffect(() => {
-    if (!incomingOffer) return;
-    if (offerSecondsLeft <= 0) {
-      setIncomingOffer(null);
-      setStatusNotice(t("partner.offerExpired"));
-      return;
-    }
-    const timer = setTimeout(() => {
-      setOfferSecondsLeft((s) => s - 1);
-    }, 1000);
-    return () => clearTimeout(timer);
-  }, [incomingOffer, offerSecondsLeft, t]);
 
   // 5-minute free arrival wait timer
   React.useEffect(() => {
@@ -358,13 +286,6 @@ function PartnerHomeContent({
     const liveOffer = snapshot.pendingOffers[0];
     if (liveOffer && lastLiveOfferIdRef.current !== liveOffer.offerId) {
       lastLiveOfferIdRef.current = liveOffer.offerId;
-      const secsLeft = Math.max(
-        3,
-        Math.min(
-          PLATFORM_FINANCE.DISPATCH_OFFER_TTL_SECONDS,
-          Math.ceil((new Date(liveOffer.expiresAt).getTime() - Date.now()) / 1000)
-        )
-      );
       setIncomingOffer({
         offerId: liveOffer.offerId,
         tripId: liveOffer.tripId,
@@ -387,7 +308,6 @@ function PartnerHomeContent({
         paymentMethod: liveOffer.paymentMethod,
         startPin: liveOffer.startPin,
       });
-      setOfferSecondsLeft(secsLeft);
       playOfferChime();
     } else if (!liveOffer) {
       lastLiveOfferIdRef.current = null;
@@ -459,7 +379,6 @@ function PartnerHomeContent({
         };
 
     setIncomingOffer(offer);
-    setOfferSecondsLeft(PLATFORM_FINANCE.DISPATCH_OFFER_TTL_SECONDS);
     playOfferChime();
   };
 
@@ -1143,23 +1062,9 @@ function PartnerHomeContent({
                       {t("partner.incomingOfferTitle")}
                     </span>
                   </div>
-                  <span className="rounded-full bg-[#F3EEE8] px-3.5 py-1 text-sm font-black text-[#17645F]">
-                    {offerSecondsLeft}s
+                  <span className="rounded-full bg-[#F3EEE8] px-3.5 py-1 text-xs font-black text-[#17645F]">
+                    {locale === "sw" ? "Inasubiri ukubali" : "Pending"}
                   </span>
-                </div>
-
-                {/* Countdown progress bar */}
-                <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-[#F3EEE8]/20">
-                  <div
-                    className="h-full bg-[#E6C99E] transition-all duration-1000"
-                    style={{
-                      width: `${
-                        (offerSecondsLeft /
-                          PLATFORM_FINANCE.DISPATCH_OFFER_TTL_SECONDS) *
-                        100
-                      }%`,
-                    }}
-                  />
                 </div>
 
                 <div className="mt-4 flex items-end justify-between">

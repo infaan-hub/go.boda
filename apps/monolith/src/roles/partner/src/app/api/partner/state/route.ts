@@ -66,9 +66,7 @@ export async function GET(request: Request) {
           WHERE operator_id = ${operatorId}::uuid
             AND transport_type = ${assignedTransportType}
             AND status = 'PENDING'
-            AND expires_at > NOW()
           ORDER BY created_at DESC
-          LIMIT 5
         `,
         sql`
           SELECT id, trip_code AS "tripCode", transport_type AS "transportType",
