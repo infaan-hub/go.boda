@@ -309,11 +309,6 @@ export async function POST(request: Request) {
       WHERE transport_type = ${d.transportType}
         AND is_online = TRUE
         AND is_busy = FALSE
-        AND ST_DWithin(
-          geom::geography,
-          ST_SetSRID(ST_MakePoint(${effLng}, ${effLat}), 4326)::geography,
-          5000
-        )
       ORDER BY
         ST_DistanceSphere(geom, ST_SetSRID(ST_MakePoint(${effLng}, ${effLat}), 4326)) ASC,
         last_seen_at DESC,
