@@ -58,7 +58,7 @@ export async function deliverWebPushToUser(
   };
   if (!ensureVapidConfigured()) return result;
 
-  const sql = getSql(process.env.CUSTOMER_DATABASE_URL ?? process.env.DATABASE_URL);
+  const sql = getSql(process.env.ADMIN_DATABASE_URL ?? process.env.PARTNER_DATABASE_URL ?? process.env.DATABASE_URL);
   const rows = (await sql`
     SELECT id, endpoint, p256dh, auth_key AS "authKey"
     FROM notif.push_subscriptions

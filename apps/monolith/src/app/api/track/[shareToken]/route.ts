@@ -57,7 +57,7 @@ export async function GET(
 
   // Resolve non-demo shares directly in the monolith database layer.
   try {
-    const sql = getSql(process.env.CUSTOMER_DATABASE_URL ?? process.env.DATABASE_URL);
+    const sql = getSql(process.env.ADMIN_DATABASE_URL ?? process.env.PARTNER_DATABASE_URL ?? process.env.DATABASE_URL);
     const linkRows = (await sql`
       SELECT id, trip_id, expires_at, revoked_at, views_count
       FROM safety.share_links

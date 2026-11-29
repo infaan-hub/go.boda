@@ -17,7 +17,7 @@ export async function GET(request: Request) {
   }
 
   try {
-    const sql = getSql(process.env.CUSTOMER_DATABASE_URL ?? process.env.DATABASE_URL);
+    const sql = getSql(process.env.ADMIN_DATABASE_URL ?? process.env.PARTNER_DATABASE_URL ?? process.env.DATABASE_URL);
     const rows = await sql`
       WITH point AS (
         SELECT ST_SetSRID(ST_MakePoint(${lng}, ${lat}), 4326) AS geom

@@ -18,7 +18,7 @@ export async function GET(request: Request) {
   const auth = await verifyCustomerRequest(request);
   if (!auth.ok) return auth.response;
   try {
-    const sql = getSql(process.env.CUSTOMER_DATABASE_URL ?? process.env.DATABASE_URL);
+    const sql = getSql(process.env.ADMIN_DATABASE_URL ?? process.env.PARTNER_DATABASE_URL ?? process.env.DATABASE_URL);
     const rows = await sql`
       SELECT id, operator_id AS "operatorId", transport_type AS "transportType",
              operator_name AS "operatorName", operator_plate AS "operatorPlate",
@@ -43,7 +43,7 @@ export async function POST(request: Request) {
   }
   const d = parsed.data;
   try {
-    const sql = getSql(process.env.CUSTOMER_DATABASE_URL ?? process.env.DATABASE_URL);
+    const sql = getSql(process.env.ADMIN_DATABASE_URL ?? process.env.PARTNER_DATABASE_URL ?? process.env.DATABASE_URL);
     const rows = await sql`
       INSERT INTO auth.customer_favorite_operators (user_id, operator_id, transport_type, operator_name, operator_plate, rating)
       VALUES (${auth.customer.id}::uuid, ${d.operatorId}::uuid, ${d.transportType}, ${d.operatorName}, ${d.operatorPlate}, ${d.rating})
@@ -69,7 +69,7 @@ export async function DELETE(request: Request) {
   const operatorId = searchParams.get("operatorId");
   if (!operatorId) return NextResponse.json({ error: "MISSING_OPERATOR_ID" }, { status: 400 });
   try {
-    const sql = getSql(process.env.CUSTOMER_DATABASE_URL ?? process.env.DATABASE_URL);
+    const sql = getSql(process.env.ADMIN_DATABASE_URL ?? process.env.PARTNER_DATABASE_URL ?? process.env.DATABASE_URL);
     await sql`DELETE FROM auth.customer_favorite_operators WHERE user_id = ${auth.customer.id}::uuid AND operator_id = ${operatorId}::uuid`;
     emitCustomerRealtimeEvent({ customerId: auth.customer.id, reason: "favorite_removed" });
     return NextResponse.json({ deleted: true });

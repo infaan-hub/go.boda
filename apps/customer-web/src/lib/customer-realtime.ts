@@ -111,7 +111,7 @@ function resolveNotifUrl(eventSubject: string, payload: Record<string, unknown> 
 export async function buildCustomerRealtimeSnapshot(
   customer: CustomerSessionUser
 ): Promise<CustomerRealtimeSnapshot> {
-  const sql = getSql(process.env.CUSTOMER_DATABASE_URL ?? process.env.DATABASE_URL);
+  const sql = getSql(process.env.ADMIN_DATABASE_URL ?? process.env.PARTNER_DATABASE_URL ?? process.env.DATABASE_URL);
   const customerId = customer.id;
 
   const [notifRows, pushCountRows, activeTripRows] = await Promise.all([

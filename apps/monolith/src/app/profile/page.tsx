@@ -41,7 +41,7 @@ export default async function CustomerProfilePage({
 
   let profile: CustomerProfile | null = null;
   try {
-    const sql = getSql(process.env.CUSTOMER_DATABASE_URL ?? process.env.DATABASE_URL);
+    const sql = getSql(process.env.ADMIN_DATABASE_URL ?? process.env.PARTNER_DATABASE_URL ?? process.env.DATABASE_URL);
     const rows = (await sql`
       SELECT username, email, language, created_at AS "createdAt"
       FROM auth.users

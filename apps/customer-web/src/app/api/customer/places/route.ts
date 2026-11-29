@@ -19,7 +19,7 @@ export async function GET(request: Request) {
   const auth = await verifyCustomerRequest(request);
   if (!auth.ok) return auth.response;
   try {
-    const sql = getSql(process.env.CUSTOMER_DATABASE_URL ?? process.env.DATABASE_URL);
+    const sql = getSql(process.env.ADMIN_DATABASE_URL ?? process.env.PARTNER_DATABASE_URL ?? process.env.DATABASE_URL);
     const rows = await sql`
       SELECT id, label, kind, landmark_id AS "landmarkId", lat, lng, is_default AS "isDefault", created_at AS "createdAt"
       FROM auth.customer_saved_places
@@ -42,7 +42,7 @@ export async function POST(request: Request) {
   }
   const d = parsed.data;
   try {
-    const sql = getSql(process.env.CUSTOMER_DATABASE_URL ?? process.env.DATABASE_URL);
+    const sql = getSql(process.env.ADMIN_DATABASE_URL ?? process.env.PARTNER_DATABASE_URL ?? process.env.DATABASE_URL);
     if (d.isDefault) {
       await sql`UPDATE auth.customer_saved_places SET is_default = FALSE WHERE user_id = ${auth.customer.id}::uuid`;
     }

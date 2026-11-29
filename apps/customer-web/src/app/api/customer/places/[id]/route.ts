@@ -10,7 +10,7 @@ export async function DELETE(request: Request, context: { params: Promise<{ id: 
   if (!auth.ok) return auth.response;
   const { id } = await context.params;
   try {
-    const sql = getSql(process.env.CUSTOMER_DATABASE_URL ?? process.env.DATABASE_URL);
+    const sql = getSql(process.env.ADMIN_DATABASE_URL ?? process.env.PARTNER_DATABASE_URL ?? process.env.DATABASE_URL);
     await sql`DELETE FROM auth.customer_saved_places WHERE id = ${id}::uuid AND user_id = ${auth.customer.id}::uuid`;
     emitCustomerRealtimeEvent({ customerId: auth.customer.id, reason: "saved_place_deleted" });
     return NextResponse.json({ deleted: true });

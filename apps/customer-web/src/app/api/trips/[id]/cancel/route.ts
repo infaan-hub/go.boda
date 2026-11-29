@@ -17,7 +17,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   const reason = parsed.success ? parsed.data.reason : "";
 
   try {
-    const sql = getSql(process.env.CUSTOMER_DATABASE_URL ?? process.env.DATABASE_URL);
+    const sql = getSql(process.env.ADMIN_DATABASE_URL ?? process.env.PARTNER_DATABASE_URL ?? process.env.DATABASE_URL);
     const rows = await sql`
       UPDATE trip.trips
       SET status = 'CANCELLED_BY_CUSTOMER', cancelled_at = NOW(), cancel_reason = ${reason}, updated_at = NOW()

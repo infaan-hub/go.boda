@@ -57,7 +57,7 @@ export async function POST(request: Request) {
   const d = parsed.data;
   const customerId = auth.customer.id;
   try {
-    const sql = getSql(process.env.CUSTOMER_DATABASE_URL ?? process.env.DATABASE_URL);
+    const sql = getSql(process.env.ADMIN_DATABASE_URL ?? process.env.PARTNER_DATABASE_URL ?? process.env.DATABASE_URL);
 
     if (d.id) {
         await sql`

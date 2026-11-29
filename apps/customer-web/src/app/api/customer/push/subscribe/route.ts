@@ -17,7 +17,7 @@ export async function GET(request: Request) {
   const auth = await verifyCustomerRequest(request);
   if (!auth.ok) return auth.response;
   try {
-    const sql = getSql(process.env.CUSTOMER_DATABASE_URL ?? process.env.DATABASE_URL);
+    const sql = getSql(process.env.ADMIN_DATABASE_URL ?? process.env.PARTNER_DATABASE_URL ?? process.env.DATABASE_URL);
     const rows = (await sql`
       SELECT id, endpoint, user_agent AS "userAgent", updated_at AS "updatedAt"
       FROM notif.push_subscriptions
@@ -44,7 +44,7 @@ export async function POST(request: Request) {
   }
   const d = parsed.data;
   try {
-    const sql = getSql(process.env.CUSTOMER_DATABASE_URL ?? process.env.DATABASE_URL);
+    const sql = getSql(process.env.ADMIN_DATABASE_URL ?? process.env.PARTNER_DATABASE_URL ?? process.env.DATABASE_URL);
     const rows = (await sql`
       INSERT INTO notif.push_subscriptions (user_id, role, endpoint, p256dh, auth_key, user_agent, active)
       VALUES (${auth.customer.id}::uuid, 'CUSTOMER', ${d.endpoint}, ${d.keys.p256dh}, ${d.keys.auth}, ${d.userAgent}, TRUE)
@@ -71,7 +71,7 @@ export async function DELETE(request: Request) {
   const { searchParams } = new URL(request.url);
   const endpoint = searchParams.get("endpoint");
   try {
-    const sql = getSql(process.env.CUSTOMER_DATABASE_URL ?? process.env.DATABASE_URL);
+    const sql = getSql(process.env.ADMIN_DATABASE_URL ?? process.env.PARTNER_DATABASE_URL ?? process.env.DATABASE_URL);
     if (endpoint) {
       await sql`UPDATE notif.push_subscriptions SET active = FALSE, updated_at = NOW() WHERE user_id = ${auth.customer.id}::uuid AND endpoint = ${endpoint}`;
     } else {

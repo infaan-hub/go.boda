@@ -18,7 +18,7 @@ export async function GET(request: Request) {
   const auth = await verifyCustomerRequest(request);
   if (!auth.ok) return auth.response;
   try {
-    const sql = getSql(process.env.CUSTOMER_DATABASE_URL ?? process.env.DATABASE_URL);
+    const sql = getSql(process.env.ADMIN_DATABASE_URL ?? process.env.PARTNER_DATABASE_URL ?? process.env.DATABASE_URL);
     const rows = await sql`
       SELECT u.id, u.phone, u.name, u.created_at AS "createdAt",
              p.display_name AS "displayName", p.email, p.default_transport AS "defaultTransport",
@@ -60,7 +60,7 @@ export async function PUT(request: Request) {
   }
   const d = parsed.data;
   try {
-    const sql = getSql(process.env.CUSTOMER_DATABASE_URL ?? process.env.DATABASE_URL);
+    const sql = getSql(process.env.ADMIN_DATABASE_URL ?? process.env.PARTNER_DATABASE_URL ?? process.env.DATABASE_URL);
     await sql`
       INSERT INTO auth.customer_profiles (user_id, display_name, email, default_transport, default_payment_method, preferred_language)
       VALUES (

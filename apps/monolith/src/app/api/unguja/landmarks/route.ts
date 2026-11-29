@@ -9,7 +9,7 @@ export async function GET(request: Request) {
   const limit = Math.min(30, Math.max(1, Number(searchParams.get("limit") ?? 12) || 12));
 
   try {
-    const sql = getSql(process.env.CUSTOMER_DATABASE_URL ?? process.env.DATABASE_URL);
+    const sql = getSql(process.env.ADMIN_DATABASE_URL ?? process.env.PARTNER_DATABASE_URL ?? process.env.DATABASE_URL);
     const pattern = q ? `%${q}%` : "%";
     const prefix = q ? `${q}%` : "%";
     const rows = await sql`
