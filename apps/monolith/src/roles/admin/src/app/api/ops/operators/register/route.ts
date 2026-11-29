@@ -12,7 +12,11 @@ const optionalDate = z.preprocess(
     const s = String(v).trim();
     if (!s) return "";
     const isoMatch = s.match(/^(\d{4}-\d{2}-\d{2})/);
-    return isoMatch ? isoMatch[1] : s;
+    if (isoMatch) return isoMatch[1];
+    const parsed = new Date(s);
+    return Number.isNaN(parsed.getTime())
+      ? s
+      : parsed.toISOString().slice(0, 10);
   },
   z
     .string()
@@ -22,14 +26,36 @@ const optionalDate = z.preprocess(
 );
 
 const cleanPhoneString = (v: unknown) =>
-  typeof v === "string" ? v.replace(/[\s\-()]/g, "").trim() : v;
+  typeof v === "string"
+    ? v.trim().replace(/[^\d+]/g, "").replace(/(?!^)\+/g, "")
+    : v;
+
+const cleanUsername = (v: unknown) => {
+  if (typeof v !== "string") return v;
+  return v
+    .trim()
+    .replace(/^@+/, "")
+    .replace(/[^a-zA-Z0-9._-]+/g, "_")
+    .replace(/_+/g, "_")
+    .replace(/^_+|_+$/g, "");
+};
+
+const cleanPlate = (v: unknown) => {
+  if (typeof v !== "string") return v;
+  let plate = v
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9 -]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  // Most riders type the number without the Zanzibar "Z" prefix.
+  if (/^\d/.test(plate)) plate = `Z ${plate}`;
+  return plate;
+};
 
 const registerSchema = z.object({
   username: z.preprocess(
-    (v) =>
-      typeof v === "string"
-        ? v.trim().replace(/^@+/, "").replace(/\s+/g, "_")
-        : v,
+    cleanUsername,
     z
       .string()
       .min(3, "Username must be at least 3 characters")
@@ -54,15 +80,12 @@ const registerSchema = z.object({
   ),
   transportType: z.enum(["BODABODA", "BAJAJI"]),
   plateNumber: z.preprocess(
-    (v) =>
-      typeof v === "string"
-        ? v.trim().toUpperCase().replace(/\s+/g, " ")
-        : v,
+    cleanPlate,
     z
       .string()
       .regex(
-        /^Z[\s-]?[A-Z0-9\s-]{1,14}$/,
-        "Unguja vehicle plate must start with Z (e.g. Z 104 AAB)"
+        /^[ZT][\s-]?[A-Z0-9\s-]{1,16}$/,
+        "Vehicle plate must start with Z (Unguja) or T (mainland), e.g. Z 104 AAB"
       )
   ),
   homeKituo: z.string().trim().min(2, "Home kituo is required").max(120),
@@ -87,7 +110,10 @@ const registerSchema = z.object({
       .optional()
       .default("")
   ),
-  helmetVerified: z.boolean().default(false),
+  helmetVerified: z.preprocess(
+    (v) => v === true || v === "true" || v === "on" || v === 1 || v === "1",
+    z.boolean()
+  ),
 });
 
 const FIELD_LABELS: Record<string, string> = {
@@ -121,6 +147,13 @@ export async function POST(request: Request) {
         return `${label}: ${issue.message}`;
       })
       .join(" • ");
+
+    console.warn(
+      "[operator-register] validation failed:",
+      parsed.error.issues
+        .map((issue) => `${issue.path.join(".") || "body"}: ${issue.message}`)
+        .join("; ")
+    );
 
     return NextResponse.json(
       {

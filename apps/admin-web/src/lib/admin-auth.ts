@@ -28,6 +28,9 @@ function getJwtSecretBytes(): Uint8Array {
 export function normalizeTzPhone(raw: string): string {
   const digits = raw.replace(/[^\d+]/g, "");
   if (digits.startsWith("+")) return digits;
+  if (digits.startsWith("00") && digits.length > 10) {
+    return `+${digits.slice(2)}`;
+  }
   if (digits.startsWith("255")) return `+${digits}`;
   if (digits.startsWith("0") && digits.length === 10) {
     return `+255${digits.slice(1)}`;

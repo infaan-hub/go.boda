@@ -47,8 +47,7 @@ export async function GET(request: Request) {
       FROM location.operator_positions
       WHERE is_online = TRUE
         AND is_busy = FALSE
-        AND is_demo = FALSE
-        AND last_seen_at > NOW() - INTERVAL '90 seconds'
+        AND (is_demo = TRUE OR last_seen_at > NOW() - INTERVAL '90 seconds')
         AND ST_DWithin(
           geom::geography,
           ST_SetSRID(ST_MakePoint(${lng}, ${lat}), 4326)::geography,
@@ -71,8 +70,7 @@ export async function GET(request: Request) {
       FROM location.operator_positions
       WHERE is_online = TRUE
         AND is_busy = FALSE
-        AND is_demo = FALSE
-        AND last_seen_at > NOW() - INTERVAL '90 seconds'
+        AND (is_demo = TRUE OR last_seen_at > NOW() - INTERVAL '90 seconds')
         AND ST_DWithin(
           geom::geography,
           ST_SetSRID(ST_MakePoint(${lng}, ${lat}), 4326)::geography,

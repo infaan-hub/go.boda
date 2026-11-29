@@ -14,9 +14,11 @@ interface RegisteredRider {
 export function AdminRegisterRiderForm({
   onRegistered,
   onClose,
+  onNotify,
 }: {
   onRegistered: () => Promise<void> | void;
   onClose: () => void;
+  onNotify?: (tone: "emerald" | "rose", msg: string) => void;
 }) {
   const [transportType, setTransportType] = React.useState<"BODABODA" | "BAJAJI">(
     "BODABODA"
@@ -71,12 +73,17 @@ export function AdminRegisterRiderForm({
               .flatMap(([k, errs]) => (errs ?? []).map((msg) => `${k}: ${msg}`))
               .join(" • ")
           : "";
-        setError(
-          json.message || fieldMessages || json.error || "Registration failed."
-        );
+        const message =
+          json.message || fieldMessages || json.error || "Registration failed.";
+        setError(message);
+        onNotify?.("rose", message);
         return;
       }
       setRegistered(json.rider);
+      onNotify?.(
+        "emerald",
+        `${json.rider.name} registered as ${json.rider.transportType} (@${json.rider.username}).`
+      );
       formElement.reset();
       await onRegistered();
     } catch (err) {
@@ -160,6 +167,7 @@ export function AdminRegisterRiderForm({
                   type="password"
                   required
                   minLength={8}
+                  maxLength={128}
                   placeholder="At least 8 characters"
                   className={inputClass}
                 />
@@ -180,6 +188,8 @@ export function AdminRegisterRiderForm({
                   name="fullName"
                   type="text"
                   required
+                  minLength={2}
+                  maxLength={120}
                   placeholder="Hassan Ali"
                   className={inputClass}
                 />
@@ -190,6 +200,8 @@ export function AdminRegisterRiderForm({
                   name="phone"
                   type="tel"
                   required
+                  minLength={9}
+                  maxLength={20}
                   placeholder="+255770123456"
                   className={inputClass}
                 />
@@ -233,6 +245,8 @@ export function AdminRegisterRiderForm({
                   name="plateNumber"
                   type="text"
                   required
+                  minLength={2}
+                  maxLength={20}
                   placeholder="Z 104 AAB"
                   className={inputClass}
                 />
@@ -243,6 +257,8 @@ export function AdminRegisterRiderForm({
                   name="homeKituo"
                   type="text"
                   required
+                  minLength={2}
+                  maxLength={120}
                   placeholder="Darajani / Creek Road Stage"
                   className={inputClass}
                 />
@@ -256,6 +272,8 @@ export function AdminRegisterRiderForm({
                   name="nationalIdNo"
                   type="text"
                   required
+                  minLength={2}
+                  maxLength={50}
                   placeholder="19900101-12345-00001-12"
                   className={inputClass}
                 />
@@ -266,6 +284,8 @@ export function AdminRegisterRiderForm({
                   name="licenseNo"
                   type="text"
                   required
+                  minLength={2}
+                  maxLength={50}
                   placeholder="ZN-A-48219"
                   className={inputClass}
                 />
@@ -298,6 +318,8 @@ export function AdminRegisterRiderForm({
                   name="vehicleModel"
                   type="text"
                   required
+                  minLength={2}
+                  maxLength={80}
                   placeholder="Honda CG 125"
                   className={inputClass}
                 />
@@ -308,6 +330,8 @@ export function AdminRegisterRiderForm({
                   name="vehicleColor"
                   type="text"
                   required
+                  minLength={2}
+                  maxLength={40}
                   placeholder="Red"
                   className={inputClass}
                 />
@@ -319,6 +343,8 @@ export function AdminRegisterRiderForm({
               <input
                 name="payoutMobileNumber"
                 type="tel"
+                minLength={9}
+                maxLength={20}
                 placeholder="+255770123456"
                 className={inputClass}
               />

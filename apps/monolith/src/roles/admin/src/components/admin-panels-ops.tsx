@@ -380,6 +380,7 @@ export function OperatorsKycPanel({
             await onMutated();
           }}
           onClose={() => setShowRegister(false)}
+          onNotify={onNotify}
         />
       ) : null}
     </div>
