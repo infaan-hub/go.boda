@@ -99,20 +99,6 @@ export async function GET(request: Request) {
       LEFT JOIN trip.ratings r
         ON r.trip_id = t.id AND r.ratee_id = ${auth.partner.id}::uuid
       WHERE t.operator_id = ${auth.partner.id}::uuid
-        AND t.transport_type = ${assignedTransportType}
-        AND t.status IN (
-          'PAID_COMPLETED', 'CANCELLED_BY_CUSTOMER', 'CANCELLED_BY_OPERATOR'
-        )
-        AND (
-          ${range} = 'all'
-          OR (${range} = 'today' AND t.created_at >= CURRENT_DATE)
-          OR (${range} = 'week' AND t.created_at >= NOW() - INTERVAL '7 days')
-        )
-        AND (
-          ${statusFilter} = 'ALL'
-          OR (${statusFilter} = 'COMPLETED' AND t.status IN ('PAID_COMPLETED', 'COMPLETED_UNPAID'))
-          OR (${statusFilter} = 'CANCELLED' AND t.status IN ('CANCELLED_BY_CUSTOMER', 'CANCELLED_BY_OPERATOR'))
-        )
       ORDER BY t.created_at DESC
       LIMIT 100
     `) as PartnerTripRow[];
