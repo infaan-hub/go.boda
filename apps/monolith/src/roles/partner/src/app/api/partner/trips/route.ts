@@ -4,6 +4,7 @@ import { getSql } from "@goboda/db";
 import { verifyPartnerRequest } from "../../../../lib/partner-auth";
 
 export const dynamic = "force-dynamic";
+// redeploy trigger
 
 interface PartnerTripRow {
   id: string;
