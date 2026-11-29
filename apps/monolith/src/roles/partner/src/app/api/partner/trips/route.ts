@@ -34,12 +34,31 @@ interface PartnerTripRow {
   cancelledAt: string | null;
 }
 
+interface PendingPartnerOffer {
+  offerId: string;
+  tripId: string;
+  tripCode: string;
+  transportType: "BODABODA" | "BAJAJI";
+  pickupLabel: string;
+  dropoffLabel: string;
+  pickupLat: number | null;
+  pickupLng: number | null;
+  dropoffLat: number | null;
+  dropoffLng: number | null;
+  distanceMeters: number;
+  etaMinutes: number;
+  estimatedFareTzs: number;
+  paymentMethod: "CASH" | "MOBILE_MONEY" | "CARD";
+  expiresAt: string;
+}
+
 export async function GET(request: Request) {
   const startedAt = performance.now();
   const auth = await verifyPartnerRequest(request);
   if (!auth.ok) return auth.response;
 
   const { searchParams } = new URL(request.url);
+  const pendingOnly = searchParams.get("pendingOnly") === "true";
   const rangeParam = searchParams.get("range") ?? "all";
   const range: "today" | "week" | "all" =
     rangeParam === "today" || rangeParam === "week" ? rangeParam : "all";
@@ -50,7 +69,9 @@ export async function GET(request: Request) {
       : "ALL";
 
   try {
-    const sql = getSql(process.env.PARTNER_DATABASE_URL ?? process.env.DATABASE_URL);
+    // Dispatch writes offers through DATABASE_URL. Keep partner reads on that
+    // same database when a legacy PARTNER_DATABASE_URL is also configured.
+    const sql = getSql(process.env.DATABASE_URL ?? process.env.PARTNER_DATABASE_URL);
     const profileRows = (await sql`
       SELECT transport_type AS "transportType"
       FROM operator.profiles
@@ -66,6 +87,38 @@ export async function GET(request: Request) {
           : auth.partner.transportType === "BAJAJI"
             ? "BAJAJI"
             : "BODABODA";
+
+    if (pendingOnly) {
+      const offers = (await sql`
+        SELECT o.id AS "offerId",
+               o.trip_id AS "tripId",
+               t.trip_code AS "tripCode",
+               o.transport_type AS "transportType",
+               o.pickup_label AS "pickupLabel",
+               o.dropoff_label AS "dropoffLabel",
+               t.pickup_effective_lat AS "pickupLat",
+               t.pickup_effective_lng AS "pickupLng",
+               t.dropoff_lat AS "dropoffLat",
+               t.dropoff_lng AS "dropoffLng",
+               o.distance_meters::int AS "distanceMeters",
+               o.eta_minutes::int AS "etaMinutes",
+               o.estimated_fare_tzs::int AS "estimatedFareTzs",
+               o.payment_method AS "paymentMethod",
+               o.expires_at AS "expiresAt"
+        FROM dispatch.offers o
+        INNER JOIN trip.trips t ON t.id = o.trip_id
+        WHERE o.operator_id = ${auth.partner.id}::uuid
+          AND o.transport_type = ${assignedTransportType}
+          AND o.status = 'PENDING'
+        ORDER BY o.created_at DESC
+      `) as PendingPartnerOffer[];
+
+      return NextResponse.json({
+        transportType: assignedTransportType,
+        offers,
+        timestamp: new Date().toISOString(),
+      });
+    }
 
     const rows = (await sql`
       SELECT

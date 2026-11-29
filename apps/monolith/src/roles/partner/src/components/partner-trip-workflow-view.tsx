@@ -9,6 +9,17 @@ import { usePartnerRealtime } from "./partner-realtime-provider";
 
 type Stage = "queue" | "confirm" | "pickup" | "destination" | "finalize";
 type Point = { lat: number; lng: number };
+type PendingOffer = {
+  offerId: string;
+  tripId: string;
+  tripCode: string;
+  transportType: "BODABODA" | "BAJAJI";
+  pickupLabel: string;
+  dropoffLabel: string;
+  distanceMeters: number;
+  etaMinutes: number;
+  estimatedFareTzs: number;
+};
 
 function distanceKm(a: Point, b: Point) {
   const radians = (value: number) => (value * Math.PI) / 180;
@@ -37,9 +48,10 @@ export function PartnerTripWorkflowView({ locale, stage }: { locale: "sw" | "en"
   const [error, setError] = React.useState("");
   const [gpsError, setGpsError] = React.useState("");
   const [current, setCurrent] = React.useState<Point | null>(null);
+  const [apiPendingOffers, setApiPendingOffers] = React.useState<PendingOffer[] | null>(null);
   const nightMode = false;
   const activeTrip = snapshot?.activeTrip ?? null;
-  const pendingOffers = snapshot?.pendingOffers ?? [];
+  const pendingOffers = apiPendingOffers ?? snapshot?.pendingOffers ?? [];
   const activeTripId = activeTrip?.id ?? null;
   const isBodaboda = snapshot?.transportType === "BODABODA";
   const currentFromServer = snapshot?.profile?.lat != null && snapshot.profile.lng != null
@@ -51,6 +63,31 @@ export function PartnerTripWorkflowView({ locale, stage }: { locale: "sw" | "en"
     : activeTrip ? { lat: activeTrip.pickupEffectiveLat, lng: activeTrip.pickupEffectiveLng } : null;
   const liveDistanceKm = here && target ? distanceKm(here, target) : null;
   const liveEtaMinutes = liveDistanceKm === null ? null : Math.max(1, Math.ceil((liveDistanceKm / 22) * 60));
+
+  const refreshPendingOffers = React.useCallback(async () => {
+    try {
+      const response = await fetch("/api/partner/trips?pendingOnly=true", { cache: "no-store" });
+      if (!response.ok) return;
+      const payload = (await response.json()) as { offers?: PendingOffer[] };
+      setApiPendingOffers(Array.isArray(payload.offers) ? payload.offers : []);
+    } catch {
+      // Keep the realtime snapshot as a fallback when the HTTP request fails.
+    }
+  }, []);
+
+  React.useEffect(() => {
+    if (stage !== "queue") return;
+    void refreshPendingOffers();
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === "visible") void refreshPendingOffers();
+    }, 2500);
+    const onFocus = () => void refreshPendingOffers();
+    window.addEventListener("focus", onFocus);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [refreshPendingOffers, stage]);
 
   React.useEffect(() => {
     if (stage === "queue" && activeTrip) {
@@ -124,6 +161,7 @@ export function PartnerTripWorkflowView({ locale, stage }: { locale: "sw" | "en"
 
   async function accept(offerId: string) {
     const result = await act("ACCEPT_OFFER", { offerId });
+    await refreshPendingOffers();
     if (result?.tripId) {
       sessionStorage.setItem("goboda-active-trip", result.tripId);
       router.push("/partner/trips/confirm/");
@@ -131,6 +169,7 @@ export function PartnerTripWorkflowView({ locale, stage }: { locale: "sw" | "en"
   }
   async function decline(offerId: string) {
     await act("DECLINE_OFFER", { offerId });
+    await refreshPendingOffers();
   }
   async function pickup() {
     if (!activeTrip) return;

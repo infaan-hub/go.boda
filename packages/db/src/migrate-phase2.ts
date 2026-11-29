@@ -91,40 +91,7 @@ async function migratePhase2() {
     ON location.trip_breadcrumbs (trip_id, recorded_at DESC)
   `;
 
-  // Seed realistic demo Unguja online Bodaboda Riders & Bajaji Drivers (flagged is_demo = TRUE)
-  const demoFleet = [
-    ["10000000-0000-4000-8000-000000000001", "BODABODA", "RIDER", "Z 104 AAB", "Darajani Stage", -6.1646, 39.1942, 45, 4.9],
-    ["10000000-0000-4000-8000-000000000002", "BODABODA", "RIDER", "Z 218 AAC", "Creek Road", -6.1618, 39.1951, 180, 4.8],
-    ["10000000-0000-4000-8000-000000000003", "BODABODA", "RIDER", "Z 342 AAD", "Malindi Ferry", -6.1582, 39.1929, 90, 5.0],
-    ["10000000-0000-4000-8000-000000000004", "BODABODA", "RIDER", "Z 455 AAE", "Michenzani", -6.1681, 39.2015, 270, 4.7],
-    ["10000000-0000-4000-8000-000000000005", "BODABODA", "RIDER", "Z 509 AAF", "Mwanakwerekwe", -6.1831, 39.2231, 120, 4.9],
-    ["10000000-0000-4000-8000-000000000006", "BAJAJI", "DRIVER", "Z 612 BBA", "Darajani Gate", -6.1654, 39.1939, 30, 4.9],
-    ["10000000-0000-4000-8000-000000000007", "BAJAJI", "DRIVER", "Z 724 BBB", "Mnazi Mmoja", -6.1686, 39.1918, 315, 4.8],
-    ["10000000-0000-4000-8000-000000000008", "BAJAJI", "DRIVER", "Z 839 BBC", "Kisauni Airport", -6.2205, 39.2241, 15, 5.0],
-    ["10000000-0000-4000-8000-000000000009", "BAJAJI", "DRIVER", "Z 915 BBD", "Paje Roundabout", -6.2695, 39.5322, 200, 4.9],
-    ["10000000-0000-4000-8000-000000000010", "BODABODA", "RIDER", "Z 982 AAG", "Nungwi Village", -5.7271, 39.2981, 160, 4.8],
-  ] as const;
-
-  for (const [id, transportType, operatorTitle, plate, kituo, lat, lng, heading, rating] of demoFleet) {
-    await sql`
-      INSERT INTO location.operator_positions (
-        operator_id, transport_type, operator_title, plate_number, home_kituo,
-        is_online, is_busy, is_demo, lat, lng, heading, rating_avg, geom, last_seen_at
-      )
-      VALUES (
-        ${id}::uuid, ${transportType}, ${operatorTitle}, ${plate}, ${kituo},
-        TRUE, FALSE, TRUE, ${lat}, ${lng}, ${heading}, ${rating},
-        ST_SetSRID(ST_MakePoint(${lng}, ${lat}), 4326), NOW()
-      )
-      ON CONFLICT (operator_id) DO UPDATE SET
-        lat = EXCLUDED.lat,
-        lng = EXCLUDED.lng,
-        geom = EXCLUDED.geom,
-        is_online = TRUE,
-        is_demo = TRUE,
-        last_seen_at = NOW()
-    `;
-  }
+  // Demo fleet seeding removed — only real, registered operators should appear.
 
   // =========================================================================
   // 2. PRICING SCHEMA EXPANSION (owned by pricing-service)
