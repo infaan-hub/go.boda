@@ -314,7 +314,7 @@ export async function POST(request: Request) {
         ST_DistanceSphere(geom, ST_SetSRID(ST_MakePoint(${effLng}, ${effLat}), 4326)) ASC,
         last_seen_at DESC,
         rating_avg DESC
-      LIMIT 5
+      LIMIT 10
     `) as Array<{
       operatorId: string;
       ratingAvg: number;

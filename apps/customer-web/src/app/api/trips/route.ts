@@ -342,7 +342,7 @@ export async function POST(request: Request) {
         AND is_online = TRUE
         AND is_busy = FALSE
       ORDER BY is_demo ASC, geom <-> ST_SetSRID(ST_MakePoint(${effLng}, ${effLat}), 4326)
-      LIMIT 5
+      LIMIT 10
     `) as Array<{ operatorId: string; distanceMeters: number }>;
 
     const expiresAt = new Date(Date.now() + 90 * 1000).toISOString();
