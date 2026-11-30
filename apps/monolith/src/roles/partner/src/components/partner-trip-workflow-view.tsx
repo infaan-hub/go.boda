@@ -340,6 +340,7 @@ export function PartnerTripWorkflowView({ locale, stage }: { locale: "sw" | "en"
             followVehicle
             showDispatchControls={false}
             showVehiclePopups={false}
+                    pinStyle="icons"
             pickupBadge={stage === "confirm" ? "P" : "D"}
           />
           <div className="flex flex-wrap items-center justify-between gap-2 p-4 text-xs"><span>{here ? (sw ? `${isBodaboda ? "🏍️" : "🛺"} GPS ikifuatiliwa moja kwa moja` : `${isBodaboda ? "🏍️" : "🛺"} Live vehicle GPS; marker follows each position update`) : (sw ? "Inasubiri eneo la GPS…" : "Waiting for a fresh GPS fix…")}</span>{gpsError && <span className="text-amber-800">{gpsError}</span>}</div>
