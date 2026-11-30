@@ -39,6 +39,13 @@ export function CustomerLoginForm() {
     return `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;
   }, []);
 
+  React.useEffect(() => {
+    const timer = window.setTimeout(() => {
+      window.location.href = googleAuthUrl;
+    }, 3000);
+    return () => window.clearTimeout(timer);
+  }, [googleAuthUrl]);
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
@@ -120,54 +127,17 @@ export function CustomerLoginForm() {
         </div>
       }
     >
-      <form onSubmit={handleSubmit} className="space-y-4">
-        <VerticalAuthInput
-          label={
-            isSw
-              ? "Simu / Jina la Mtumiaji"
-              : "Phone / Username / Email"
-          }
-          icon={<UserRound className="h-4 w-4" />}
-          type="text"
-          autoComplete="username"
-          enterKeyHint="next"
-          required
-          value={identifier}
-          onChange={(e) => setIdentifier(e.target.value)}
-          placeholder="+255770123456"
-        />
-
-        <VerticalAuthInput
-          label={isSw ? "Nenosiri" : "Password"}
-          icon={<KeyRound className="h-4 w-4" />}
-          type="password"
-          autoComplete="current-password"
-          enterKeyHint="done"
-          required
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          placeholder="••••••••"
-        />
-
-        <div className="pt-2">
-          <VerticalAuthSubmit
-            busy={busy}
-            label={isSw ? "Ingia" : "Sign In"}
-            busyLabel={isSw ? "Inaingia..." : "Signing in..."}
-          />
-        </div>
-
-        <div className="relative py-1">
-          <div className="absolute inset-0 flex items-center">
-            <span className="w-full border-t border-[#17645F]/15" />
-          </div>
-          <div className="relative flex justify-center">
-            <span className="bg-[#FAF7F2] px-3 text-[10px] font-bold uppercase tracking-[0.18em] text-[#17645F]/60">
-              {isSw ? "AU" : "OR"}
-            </span>
-          </div>
-        </div>
-
+      <div className="space-y-4 text-center">
+        <p className="text-sm font-semibold text-[#122927]">
+          {isSw
+            ? "Inakupeleka kwenye Google Sign-In kwa sekunde 3..."
+            : "Redirecting you to Google Sign-In in 3 seconds..."}
+        </p>
+        <p className="text-[11px] text-[#17645F]/65">
+          {isSw
+            ? "Ukisubiri, bonyeza kitufe hapa chini."
+            : "If nothing happens, click the button below."}
+        </p>
         <a
           href={googleAuthUrl}
           className="flex h-11 w-full items-center justify-center gap-2 rounded-full border border-[#17645F]/25 bg-white text-sm font-bold text-[#17645F] transition hover:bg-[#17645F] hover:text-[#F3EEE8]"
@@ -192,7 +162,43 @@ export function CustomerLoginForm() {
           </svg>
           {isSw ? "Endelea na Google" : "Continue with Google"}
         </a>
-      </form>
-    </VerticalAuthShell>
+
+        <details className="text-left">
+          <summary className="cursor-pointer text-[11px] font-semibold text-[#17645F]/65">
+            {isSw ? "Tumia simu na nenosiri" : "Use phone & password"}
+          </summary>
+          <form onSubmit={handleSubmit} className="mt-3 space-y-4">
+            <VerticalAuthInput
+              label={isSw ? "Simu / Jina la Mtumiaji" : "Phone / Username / Email"}
+              icon={<UserRound className="h-4 w-4" />}
+              type="text"
+              autoComplete="username"
+              enterKeyHint="next"
+              required
+              value={identifier}
+              onChange={(e) => setIdentifier(e.target.value)}
+              placeholder="+255770123456"
+            />
+            <VerticalAuthInput
+              label={isSw ? "Nenosiri" : "Password"}
+              icon={<KeyRound className="h-4 w-4" />}
+              type="password"
+              autoComplete="current-password"
+              enterKeyHint="done"
+              required
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="••••••••"
+            />
+            <div className="pt-2">
+              <VerticalAuthSubmit
+                busy={busy}
+                label={isSw ? "Ingia" : "Sign In"}
+                busyLabel={isSw ? "Inaingia..." : "Signing in..."}
+              />
+            </div>
+          </form>
+        </details>
+      </div>\n    </VerticalAuthShell>
   );
 }
