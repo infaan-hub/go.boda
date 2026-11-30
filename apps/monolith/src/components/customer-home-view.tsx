@@ -1019,6 +1019,7 @@ export function CustomerHomeView({
                     routeGeometry={quoteData?.route.geometry ?? null}
                     pinMode={pinMode}
                     onMapSelect={handleMapSelect}
+                    pinStyle="icons"
                   />
                 </div>
 

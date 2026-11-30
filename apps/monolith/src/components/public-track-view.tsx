@@ -228,6 +228,7 @@ export function PublicTrackView({
                   ],
                 }}
                 pinMode="dropoff"
+                pinStyle="icons"
               />
             </div>
 
