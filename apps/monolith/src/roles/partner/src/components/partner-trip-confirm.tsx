@@ -18,7 +18,7 @@ import { Badge, Button } from "@goboda/ui";
 import { TransportType, formatTzs } from "@goboda/shared-types";
 import type { PartnerTripDetail } from "../lib/partner-trip-data";
 import { PartnerTripStageShell } from "./partner-trip-stage-shell";
-import { PartnerLiveTripMap } from "./partner-live-trip-map";
+import { UngujaMap } from "@/components/unguja-map";
 import { useLiveTrip } from "./use-live-trip";
 import { postPartnerTripAction } from "./partner-trip-actions";
 
@@ -271,15 +271,46 @@ export function PartnerTripConfirmCard({
         ) : null}
       </div>
 
-      {showMap ? (
-        <PartnerLiveTripMap
-          locale={locale}
-          trip={live.trip}
-          position={live.position}
-          breadcrumbs={live.breadcrumbs}
-          route={live.route}
-        />
-      ) : null}
+      <UngujaMap
+        locale={locale}
+        vehicles={
+          live.position
+            ? [
+                {
+                  operatorId: "self",
+                  transportType: live.trip.transportType,
+                  operatorTitle:
+                    live.trip.transportType === "BAJAJI" ? "DRIVER" : "RIDER",
+                  homeKituo: "",
+                  lat: live.position.lat,
+                  lng: live.position.lng,
+                  heading: live.position.heading,
+                  ratingAvg: 0,
+                  distanceMeters: live.route?.distanceMeters ?? 0,
+                  etaMinutes: Math.max(
+                    1,
+                    Math.round((live.route?.durationSeconds ?? 0) / 60)
+                  ),
+                },
+              ]
+            : []
+        }
+        pickup={{
+          lat: live.trip.pickupLat,
+          lng: live.trip.pickupLng,
+          label: live.trip.pickupLabel,
+        }}
+        dropoff={{
+          lat: live.trip.dropoffLat,
+          lng: live.trip.dropoffLng,
+          label: live.trip.dropoffLabel,
+        }}
+        routeGeometry={live.routeGeometry}
+        pinMode="pickup"
+        followVehicle
+        showDispatchControls={false}
+        showVehiclePopups={false}
+      />
 
       {!live.trip.customerConfirmed ? (
         <section className="rounded-3xl border border-[#B86B2B]/25 bg-[#F4E7D7] p-4">

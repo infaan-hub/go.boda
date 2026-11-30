@@ -33,6 +33,7 @@ interface LiveTripPayload {
   position: LiveTripPosition | null;
   breadcrumbs: LiveTripBreadcrumb[];
   route: LiveTripRoute | null;
+  routeGeometry: { type: "LineString"; coordinates: Array<[number, number]> } | null;
   updatedAt: string;
 }
 
@@ -41,6 +42,7 @@ export interface UseLiveTripResult {
   position: LiveTripPosition | null;
   breadcrumbs: LiveTripBreadcrumb[];
   route: LiveTripRoute | null;
+  routeGeometry: { type: "LineString"; coordinates: Array<[number, number]> } | null;
   updatedAt: string | null;
   refreshing: boolean;
   error: string | null;
@@ -64,6 +66,7 @@ export function useLiveTrip(
   const [position, setPosition] = React.useState<LiveTripPosition | null>(null);
   const [breadcrumbs, setBreadcrumbs] = React.useState<LiveTripBreadcrumb[]>([]);
   const [route, setRoute] = React.useState<LiveTripRoute | null>(null);
+  const [routeGeometry, setRouteGeometry] = React.useState<{ type: "LineString"; coordinates: Array<[number, number]> } | null>(null);
   const [updatedAt, setUpdatedAt] = React.useState<string | null>(null);
   const [refreshing, setRefreshing] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
@@ -107,6 +110,7 @@ export function useLiveTrip(
       setPosition(payload.position);
       setBreadcrumbs(payload.breadcrumbs);
       setRoute(payload.route);
+      setRouteGeometry(payload.routeGeometry ?? null);
       setUpdatedAt(payload.updatedAt);
       setError(null);
     } catch (err) {
@@ -222,6 +226,7 @@ export function useLiveTrip(
     position,
     breadcrumbs,
     route,
+    routeGeometry,
     updatedAt,
     refreshing,
     error,

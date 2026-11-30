@@ -83,6 +83,44 @@ async function cachedRoadRoute(
   return result;
 }
 
+
+interface RouteGeometry {
+  type: "LineString";
+  coordinates: Array<[number, number]>;
+}
+
+async function fetchRouteGeometry(
+  from: { lat: number; lng: number },
+  to: { lat: number; lng: number }
+): Promise<RouteGeometry | null> {
+  const osrmBase =
+    process.env.OSRM_BASE_URL ?? "https://router.project-osrm.org";
+  try {
+    const res = await fetch(
+      `${osrmBase}/route/v1/driving/${from.lng},${from.lat};${to.lng},${to.lat}?overview=full&geometries=geojson`,
+      { cache: "no-store", signal: AbortSignal.timeout(3500) }
+    );
+    if (res.ok) {
+      const json = (await res.json()) as {
+        routes?: Array<{ geometry?: RouteGeometry }>;
+      };
+      const geom = json.routes?.[0]?.geometry;
+      if (geom?.type === "LineString" && Array.isArray(geom.coordinates)) {
+        return geom;
+      }
+    }
+  } catch {
+    // Fall back to a straight segment so the map still shows movement.
+  }
+  return {
+    type: "LineString",
+    coordinates: [
+      [from.lng, from.lat],
+      [to.lng, to.lat],
+    ],
+  };
+}
+
 export async function GET(request: Request) {
   const auth = await verifyPartnerRequest(request);
   if (!auth.ok) return auth.response;
@@ -160,6 +198,7 @@ export async function GET(request: Request) {
       durationSeconds: number;
       source: "osrm" | "haversine-fallback";
     } | null = null;
+    let routeGeometry: RouteGeometry | null = null;
 
     if (position && target) {
       const measured = await cachedRoadRoute(position, {
@@ -173,6 +212,10 @@ export async function GET(request: Request) {
         durationSeconds: measured.durationSeconds,
         source: measured.source,
       };
+      routeGeometry = await fetchRouteGeometry(position, {
+        lat: target.lat,
+        lng: target.lng,
+      });
     }
 
     return NextResponse.json({
@@ -180,6 +223,7 @@ export async function GET(request: Request) {
       position,
       breadcrumbs,
       route,
+      routeGeometry,
       updatedAt: new Date().toISOString(),
     });
   } catch (err) {
