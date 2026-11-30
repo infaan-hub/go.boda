@@ -327,7 +327,7 @@ export async function buildPartnerRealtimeSnapshot(
   const operatorId = partner.id;
 
   const profileRows = (await sql`
-    SELECT transport_type AS "transportType",
+    SELECT op.transport_type AS "transportType",
            full_name AS "fullName",
            phone,
            home_kituo AS "homeKituo",
