@@ -221,7 +221,7 @@ export function PartnerTripWorkflowView({ locale, stage }: { locale: "sw" | "en"
     }
   }, [stage]);
 
-  const historyUrl = "/partner/tripshistory/";
+  const historyUrl = "/partner/trips/history";
   const categoryLabel = isBodaboda ? (sw ? "Rider wa Bodaboda" : "Bodaboda Rider") : (sw ? "Dereva wa Bajaji" : "Bajaji Driver");
   const title = stage === "queue" ? (sw ? "Safari Mpya" : "New Trips")
     : stage === "confirm" ? (sw ? "Safari Imethibitishwa" : "Trip Confirmed")
@@ -320,5 +320,5 @@ function FinalizeCard({ locale }: { locale: "sw" | "en" }) {
     if (!id) return;
     void fetch("/api/partner/trips?range=all&status=ALL", { cache: "no-store" }).then((r) => r.json()).then((data) => setTrip((data.trips ?? []).find((row: { id: string }) => row.id === id) ?? null)).catch(() => null);
   }, []);
-  return <section className="rounded-3xl border border-emerald-200 bg-white p-7 text-center shadow-sm"><span className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-emerald-100 text-emerald-700"><CheckCircle2 className="h-7 w-7" /></span><h2 className="mt-4 font-display text-3xl uppercase text-[#17645F]">{sw ? "SAFARI IMEKAMILIKA" : "TRIP FINALIZED"}</h2>{trip ? <><p className="mt-2 text-sm font-bold">{trip.tripCode}</p><p className="mt-1 text-sm text-[#122927]/70">{trip.pickupLabel} → {trip.dropoffLabel}</p><p className="mt-3 font-display text-2xl text-[#17645F]">{formatTzs(trip.finalFareTzs ?? trip.estimatedFareTzs ?? 0)}</p></> : null}<a href="/partner/tripshistory/" className="mt-6 inline-flex items-center gap-2 rounded-xl bg-[#17645F] px-4 py-3 text-sm font-bold text-white">{sw ? "Historia ya safari" : "View trip history"}<ArrowRight className="h-4 w-4" /></a></section>;
+  return <section className="rounded-3xl border border-emerald-200 bg-white p-7 text-center shadow-sm"><span className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-emerald-100 text-emerald-700"><CheckCircle2 className="h-7 w-7" /></span><h2 className="mt-4 font-display text-3xl uppercase text-[#17645F]">{sw ? "SAFARI IMEKAMILIKA" : "TRIP FINALIZED"}</h2>{trip ? <><p className="mt-2 text-sm font-bold">{trip.tripCode}</p><p className="mt-1 text-sm text-[#122927]/70">{trip.pickupLabel} → {trip.dropoffLabel}</p><p className="mt-3 font-display text-2xl text-[#17645F]">{formatTzs(trip.finalFareTzs ?? trip.estimatedFareTzs ?? 0)}</p></> : null}<a href="/partner/trips/history" className="mt-6 inline-flex items-center gap-2 rounded-xl bg-[#17645F] px-4 py-3 text-sm font-bold text-white">{sw ? "Historia ya safari" : "View trip history"}<ArrowRight className="h-4 w-4" /></a></section>;
 }

@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import {
   AlertTriangle,
@@ -154,6 +155,7 @@ function PartnerHomeContent({
   partnerKituo?: string;
 }) {
   const t = useTranslations();
+  const router = useRouter();
   const { snapshot, refreshNow } = usePartnerRealtime();
   const [operatorType, setOperatorType] = React.useState<TransportType>(
     partnerTransportType ?? TransportType.BODABODA
@@ -473,7 +475,17 @@ function PartnerHomeContent({
         await refreshNow();
         return;
       }
+      const accepted = (await res.json().catch(() => null)) as {
+        tripId?: string;
+      } | null;
       await refreshNow();
+      setIncomingOffer(null);
+      if (accepted?.tripId) {
+        router.push(
+          `/partner/trips/confirm?tripId=${encodeURIComponent(accepted.tripId)}&lang=${locale}`
+        );
+        return;
+      }
     }
     setActiveTrip(incomingOffer);
     setTripStatus(TripStatus.ASSIGNED);
@@ -643,6 +655,15 @@ function PartnerHomeContent({
       )
     : 0;
   const operatorNetTzs = activeTrip ? activeTrip.fareTzs - commissionTzs : 0;
+  const activeTripWorkflowHref =
+    activeTrip?.isLiveDb && activeTrip.tripId
+      ? tripStatus === TripStatus.COMPLETED_UNPAID
+        ? `/partner/trips/destination?tripId=${activeTrip.tripId}&lang=${locale}`
+        : tripStatus === TripStatus.IN_PROGRESS ||
+            tripStatus === TripStatus.SOS_ACTIVE
+          ? `/partner/trips/pickup?tripId=${activeTrip.tripId}&lang=${locale}`
+          : `/partner/trips/confirm?tripId=${activeTrip.tripId}&lang=${locale}`
+      : null;
 
   return (
     <>
@@ -1143,6 +1164,20 @@ function PartnerHomeContent({
                   </div>
                   <Badge tone={sosCode ? "rose" : "teal"}>{tripStatus}</Badge>
                 </div>
+
+                {activeTripWorkflowHref ? (
+                  <Link
+                    href={activeTripWorkflowHref}
+                    className="flex items-center justify-between gap-2 rounded-2xl bg-[#17645F] px-4 py-3 text-xs font-bold text-[#F3EEE8] transition hover:bg-[#114E4A]"
+                  >
+                    <span>
+                      {locale === "sw"
+                        ? "Fungua safari ya moja kwa moja (ramani, umbali, malipo)"
+                        : "Open live trip workflow (map, distance, payment)"}
+                    </span>
+                    <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+                  </Link>
+                ) : null}
 
                 {sosCode && (
                   <div className="rounded-2xl border-2 border-[#A93232] bg-[#A93232]/15 p-3.5 text-xs">

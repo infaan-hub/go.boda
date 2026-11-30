@@ -98,7 +98,7 @@ function PartnerPortalShellInner({
       badgeTone: "amber" as const,
     },
     {
-      href: "/partner/tripshistory/",
+      href: "/partner/trips/history",
       label: locale === "sw" ? "Historia ya Safari" : "Trip history",
       icon: History,
       badge: 0,
@@ -196,8 +196,11 @@ function PartnerPortalShellInner({
             {navItems.map((item) => {
               const active =
                 cleanPath === item.href ||
-                (item.href === "/partner/trips" && cleanPath.startsWith("/partner/trips/")) ||
-                (item.href === "/partner/tripshistory/" && cleanPath === "/partner/tripshistory") ||
+                (item.href === "/partner/trips" &&
+                  cleanPath.startsWith("/partner/trips/") &&
+                  !cleanPath.startsWith("/partner/trips/history")) ||
+                (item.href === "/partner/trips/history" &&
+                  cleanPath === "/partner/tripshistory") ||
                 (item.href === "/profile/" && cleanPath === "/partner/profile") ||
                 (item.href === "/partner/safety" && cleanPath === "/safety");
               return (

@@ -5,10 +5,7 @@ import { z } from "zod";
 import { getSql } from "@goboda/db";
 import { verifyPartnerRequest } from "../../../../lib/partner-auth";
 import { emitPartnerRealtimeEvent } from "../../../../lib/partner-realtime";
-import {
-  deliverWebPushToCustomer,
-  deliverWebPushToUser,
-} from "../../../../lib/partner-webpush";
+import { deliverWebPushToCustomer } from "../../../../lib/partner-webpush";
 
 export const dynamic = "force-dynamic";
 
@@ -24,19 +21,23 @@ const actionSchema = z.discriminatedUnion("action", [
     offerId: z.string().uuid(),
   }),
   z.object({
+    action: z.literal("CONFIRM_TRIP"),
+    tripId: z.string().uuid(),
+  }),
+  z.object({
+    action: z.literal("ARRIVE_PICKUP"),
+    tripId: z.string().uuid(),
+  }),
+  z.object({
     action: z.literal("ARRIVE"),
     tripId: z.string().uuid(),
   }),
   z.object({
+    action: z.literal("COMPLETE_PICKUP"),
+    tripId: z.string().uuid(),
+  }),
+  z.object({
     action: z.literal("START"),
-    tripId: z.string().uuid(),
-  }),
-  z.object({
-    action: z.literal("COMPLETE_CASH"),
-    tripId: z.string().uuid(),
-  }),
-  z.object({
-    action: z.literal("COMPLETE_TRIP"),
     tripId: z.string().uuid(),
   }),
   z.object({
@@ -48,10 +49,400 @@ const actionSchema = z.discriminatedUnion("action", [
     speedKmh: z.number().min(0).max(200).default(0),
   }),
   z.object({
+    action: z.literal("COMPLETE_TRIP"),
+    tripId: z.string().uuid(),
+  }),
+  z.object({
+    action: z.literal("CONFIRM_PAYMENT"),
+    tripId: z.string().uuid(),
+  }),
+  z.object({
+    action: z.literal("COMPLETE_CASH"),
+    tripId: z.string().uuid(),
+  }),
+  z.object({
     action: z.literal("CONFIRM_DIGITAL"),
     tripId: z.string().uuid(),
   }),
+  z.object({
+    action: z.literal("TRIP_FINALIZED"),
+    tripId: z.string().uuid(),
+  }),
+  z.object({
+    action: z.literal("VIEW_HISTORY"),
+    tripId: z.string().uuid().optional(),
+  }),
 ]);
+
+type SqlClient = ReturnType<typeof getSql>;
+
+interface TripOwnershipRow {
+  id: string;
+  tripCode: string;
+  customerId: string;
+  status: string;
+  pickupLabel: string;
+  dropoffLabel: string;
+  paymentMethod: "CASH" | "MOBILE_MONEY" | "CARD";
+  grossFareTzs: number;
+  discountTzs: number;
+  estimatedFareTzs: number;
+  finalFareTzs: number | null;
+  commissionTzs: number;
+  operatorNetTzs: number;
+}
+
+async function loadTrip(
+  sql: SqlClient,
+  operatorId: string,
+  tripId: string
+): Promise<TripOwnershipRow | null> {
+  const rows = (await sql`
+    SELECT id,
+           trip_code AS "tripCode",
+           customer_id AS "customerId",
+           status,
+           pickup_label AS "pickupLabel",
+           dropoff_label AS "dropoffLabel",
+           payment_method AS "paymentMethod",
+           gross_fare_tzs::int AS "grossFareTzs",
+           discount_tzs::int AS "discountTzs",
+           estimated_fare_tzs::int AS "estimatedFareTzs",
+           final_fare_tzs::int AS "finalFareTzs",
+           commission_tzs::int AS "commissionTzs",
+           operator_net_tzs::int AS "operatorNetTzs"
+    FROM trip.trips
+    WHERE id = ${tripId}::uuid AND operator_id = ${operatorId}::uuid
+    LIMIT 1
+  `) as TripOwnershipRow[];
+  return rows[0] ?? null;
+}
+
+function tripUrl(tripId: string): string {
+  return `/trips?tripId=${encodeURIComponent(tripId)}`;
+}
+
+async function notifyCustomerTripConfirmed(
+  sql: SqlClient,
+  operatorName: string,
+  trip: TripOwnershipRow
+): Promise<boolean> {
+  const providerRef = `trip-confirmed-${trip.id}`;
+  const existing = await sql`
+    SELECT id FROM notif.messages WHERE provider_ref = ${providerRef} LIMIT 1
+  `;
+  if (existing.length > 0) return false;
+
+  const titleSw = `Safari ${trip.tripCode} imethibitishwa`;
+  const bodySw = `${operatorName} amethibitisha safari yako na anakuja kukuchukua ${trip.pickupLabel}.`;
+  const titleEn = `Trip ${trip.tripCode} confirmed`;
+  const bodyEn = `${operatorName} confirmed your trip and is on the way to ${trip.pickupLabel}.`;
+
+  await sql`
+    INSERT INTO notif.messages (
+      user_id, channel, event_subject, locale, title, body, payload, status, provider_ref
+    )
+    VALUES (
+      ${trip.customerId}::uuid,
+      'WEB_PUSH',
+      'trip.operator_confirmed',
+      'sw',
+      ${titleSw},
+      ${bodySw},
+      ${JSON.stringify({
+        titleSw,
+        bodySw,
+        titleEn,
+        bodyEn,
+        tripId: trip.id,
+        tripCode: trip.tripCode,
+        operatorName,
+        url: tripUrl(trip.id),
+      })}::jsonb,
+      'SENT',
+      ${providerRef}
+    )
+  `.catch((err) => {
+    console.error("Trip confirmation notification record failed:", err);
+  });
+
+  waitUntil(
+    deliverWebPushToCustomer(trip.customerId, {
+      title: titleSw,
+      body: bodySw,
+      url: tripUrl(trip.id),
+      eventSubject: "trip.operator_confirmed",
+      data: {
+        tripId: trip.id,
+        tripCode: trip.tripCode,
+        operatorName,
+      },
+    }).catch((err) => {
+      console.error("Customer trip confirmation push failed:", err);
+      return null;
+    })
+  );
+
+  return true;
+}
+
+async function notifyCustomerTripCompleted(
+  sql: SqlClient,
+  trip: TripOwnershipRow
+): Promise<void> {
+  const providerRef = `trip-completed-${trip.id}`;
+  const existing = await sql`
+    SELECT id FROM notif.messages WHERE provider_ref = ${providerRef} LIMIT 1
+  `;
+  if (existing.length > 0) return;
+
+  const fare = trip.finalFareTzs ?? trip.estimatedFareTzs;
+  const titleSw = `Safari ${trip.tripCode} imekamilika`;
+  const bodySw = `Asante kwa kutumia Go.boda. Nauli ${Number(fare).toLocaleString("en-US")} TZS imethibitishwa.`;
+  const titleEn = `Trip ${trip.tripCode} completed`;
+  const bodyEn = `Thanks for riding with Go.boda. Fare TZS ${Number(fare).toLocaleString("en-US")} has been confirmed.`;
+
+  await sql`
+    INSERT INTO notif.messages (
+      user_id, channel, event_subject, locale, title, body, payload, status, provider_ref
+    )
+    VALUES (
+      ${trip.customerId}::uuid,
+      'WEB_PUSH',
+      'trip.completed',
+      'sw',
+      ${titleSw},
+      ${bodySw},
+      ${JSON.stringify({
+        titleSw,
+        bodySw,
+        titleEn,
+        bodyEn,
+        tripId: trip.id,
+        tripCode: trip.tripCode,
+        finalFareTzs: fare,
+        url: tripUrl(trip.id),
+      })}::jsonb,
+      'SENT',
+      ${providerRef}
+    )
+  `.catch((err) => {
+    console.error("Trip completion notification record failed:", err);
+  });
+
+  waitUntil(
+    deliverWebPushToCustomer(trip.customerId, {
+      title: titleSw,
+      body: bodySw,
+      url: tripUrl(trip.id),
+      eventSubject: "trip.completed",
+      data: {
+        tripId: trip.id,
+        tripCode: trip.tripCode,
+        finalFareTzs: fare,
+      },
+    }).catch((err) => {
+      console.error("Customer trip completion push failed:", err);
+      return null;
+    })
+  );
+}
+
+async function completeTrip(
+  sql: SqlClient,
+  operatorId: string,
+  tripId: string
+): Promise<{
+  completed: boolean;
+  status: number;
+  trip?: Record<string, unknown>;
+}> {
+  const distanceRows = (await sql`
+    SELECT COALESCE(SUM(ST_DistanceSphere(previous_geom, geom)), 0)::int AS meters
+    FROM (
+      SELECT ST_SetSRID(ST_MakePoint(lng, lat), 4326) AS geom,
+             LAG(ST_SetSRID(ST_MakePoint(lng, lat), 4326)) OVER (ORDER BY recorded_at) AS previous_geom
+      FROM location.trip_breadcrumbs
+      WHERE trip_id = ${tripId}::uuid AND operator_id = ${operatorId}::uuid
+    ) route_points
+    WHERE previous_geom IS NOT NULL
+  `) as Array<{ meters: number }>;
+
+  const trackedDistance = Number(distanceRows[0]?.meters ?? 0);
+  const completed = (await sql`
+    UPDATE trip.trips
+    SET status = 'COMPLETED_UNPAID',
+        distance_meters = CASE WHEN ${trackedDistance} >= 100 THEN ${trackedDistance} ELSE distance_meters END,
+        duration_seconds = GREATEST(1, EXTRACT(EPOCH FROM (NOW() - COALESCE(started_at, NOW())))::int),
+        final_fare_tzs = COALESCE(final_fare_tzs, estimated_fare_tzs),
+        completed_at = NOW(),
+        updated_at = NOW()
+    WHERE id = ${tripId}::uuid
+      AND operator_id = ${operatorId}::uuid
+      AND status = 'IN_PROGRESS'
+    RETURNING id, status,
+              final_fare_tzs::int AS "finalFareTzs",
+              distance_meters::int AS "distanceMeters",
+              duration_seconds::int AS "durationSeconds"
+  `) as Array<Record<string, unknown>>;
+
+  if (!completed[0]) {
+    return { completed: false, status: 409 };
+  }
+  return { completed: true, status: 200, trip: completed[0] };
+}
+
+async function settleCashPayment(
+  sql: SqlClient,
+  operatorId: string,
+  trip: TripOwnershipRow
+): Promise<void> {
+  const finalFare = trip.finalFareTzs ?? trip.estimatedFareTzs;
+  const idemKey = `cash-${trip.id}`;
+  const existingPay = await sql`
+    SELECT id FROM finance.payments WHERE idempotency_key = ${idemKey} LIMIT 1
+  `;
+  if (existingPay.length > 0 || trip.commissionTzs <= 0) return;
+
+  await sql`
+    INSERT INTO finance.wallet_accounts (owner_id, account_type, currency, balance_tzs)
+    VALUES
+      (${operatorId}::uuid, 'COMMISSION_FLOAT', 'TZS', 0),
+      (${PLATFORM_OWNER_ID}::uuid, 'PLATFORM_COMMISSION', 'TZS', 0)
+    ON CONFLICT (owner_id, account_type) DO NOTHING
+  `;
+
+  const [opFloatRows, platCommRows] = await Promise.all([
+    sql`
+      UPDATE finance.wallet_accounts
+      SET balance_tzs = balance_tzs - ${trip.commissionTzs},
+          is_float_blocked = (balance_tzs - ${trip.commissionTzs}) < -5000,
+          updated_at = NOW()
+      WHERE owner_id = ${operatorId}::uuid AND account_type = 'COMMISSION_FLOAT'
+      RETURNING id, balance_tzs::bigint AS "balanceTzs"
+    `,
+    sql`
+      UPDATE finance.wallet_accounts
+      SET balance_tzs = balance_tzs + ${trip.commissionTzs},
+          updated_at = NOW()
+      WHERE owner_id = ${PLATFORM_OWNER_ID}::uuid AND account_type = 'PLATFORM_COMMISSION'
+      RETURNING id, balance_tzs::bigint AS "balanceTzs"
+    `,
+  ]);
+
+  const opFloat = (opFloatRows as Array<{ id: string; balanceTzs: string }>)[0];
+  const platComm = (
+    platCommRows as Array<{ id: string; balanceTzs: string }>
+  )[0];
+  if (!opFloat || !platComm) return;
+
+  const journalId = randomUUID();
+  await sql`
+    INSERT INTO finance.ledger_entries (
+      journal_id, idempotency_key, account_id, owner_id, account_type,
+      delta_tzs, balance_after_tzs, entry_type, trip_id, reference
+    )
+    VALUES
+      (
+        ${journalId}::uuid, ${idemKey}, ${opFloat.id}::uuid, ${operatorId}::uuid,
+        'COMMISSION_FLOAT', ${-trip.commissionTzs}, ${Number(opFloat.balanceTzs)},
+        'CASH_COMMISSION_DEBIT', ${trip.id}::uuid, ${trip.tripCode}
+      ),
+      (
+        ${journalId}::uuid, ${idemKey}, ${platComm.id}::uuid, ${PLATFORM_OWNER_ID}::uuid,
+        'PLATFORM_COMMISSION', ${trip.commissionTzs}, ${Number(platComm.balanceTzs)},
+        'PLATFORM_COMMISSION_CREDIT', ${trip.id}::uuid, ${trip.tripCode}
+      )
+  `;
+
+  await sql`
+    INSERT INTO finance.payments (
+      idempotency_key, trip_id, customer_id, operator_id, payment_method, provider,
+      gross_fare_tzs, discount_tzs, customer_paid_tzs, commission_tzs,
+      operator_net_tzs, float_offset_tzs, status, confirmed_at
+    )
+    VALUES (
+      ${idemKey}, ${trip.id}::uuid, ${trip.customerId}::uuid, ${operatorId}::uuid,
+      'CASH', 'CASH_TZS', ${trip.grossFareTzs}, ${trip.discountTzs},
+      ${finalFare}, ${trip.commissionTzs}, ${trip.operatorNetTzs},
+      0, 'CONFIRMED', NOW()
+    )
+  `;
+}
+
+async function settleDigitalPayment(
+  sql: SqlClient,
+  operatorId: string,
+  trip: TripOwnershipRow
+): Promise<boolean> {
+  const existing = await sql`
+    SELECT id FROM finance.payments
+    WHERE trip_id = ${trip.id}::uuid
+    LIMIT 1
+  `;
+  if (existing.length > 0) {
+    await sql`
+      UPDATE finance.payments
+      SET status = 'CONFIRMED', confirmed_at = COALESCE(confirmed_at, NOW()), updated_at = NOW()
+      WHERE trip_id = ${trip.id}::uuid AND status <> 'CONFIRMED'
+    `;
+    return true;
+  }
+
+  const finalFare = trip.finalFareTzs ?? trip.estimatedFareTzs;
+  await sql`
+    INSERT INTO finance.payments (
+      idempotency_key, trip_id, customer_id, operator_id, payment_method, provider,
+      gross_fare_tzs, discount_tzs, customer_paid_tzs, commission_tzs,
+      operator_net_tzs, float_offset_tzs, status, provider_ref, confirmed_at
+    )
+    VALUES (
+      ${`partner-digital-${trip.id}`}, ${trip.id}::uuid, ${trip.customerId}::uuid,
+      ${operatorId}::uuid, ${trip.paymentMethod}, 'PARTNER_CONFIRMED_DIGITAL',
+      ${trip.grossFareTzs}, ${trip.discountTzs}, ${finalFare}, ${trip.commissionTzs},
+      ${trip.operatorNetTzs}, 0, 'CONFIRMED', ${`partner-confirmed-${trip.id}`}, NOW()
+    )
+    ON CONFLICT (trip_id) DO UPDATE
+      SET status = 'CONFIRMED',
+          confirmed_at = COALESCE(finance.payments.confirmed_at, NOW()),
+          updated_at = NOW()
+  `;
+  return true;
+}
+
+async function finalizeTripPayment(
+  sql: SqlClient,
+  operatorId: string,
+  trip: TripOwnershipRow
+): Promise<{ confirmed: boolean; message?: string }> {
+  const paid = (await sql`
+    UPDATE trip.trips
+    SET status = 'PAID_COMPLETED',
+        final_fare_tzs = COALESCE(final_fare_tzs, estimated_fare_tzs),
+        completed_at = COALESCE(completed_at, NOW()),
+        updated_at = NOW()
+    WHERE id = ${trip.id}::uuid
+      AND operator_id = ${operatorId}::uuid
+      AND status = 'COMPLETED_UNPAID'
+    RETURNING id
+  `) as Array<{ id: string }>;
+
+  if (!paid[0]) return { confirmed: false };
+
+  await sql`
+    UPDATE location.operator_positions
+    SET is_busy = FALSE, active_trip_id = NULL, last_seen_at = NOW()
+    WHERE operator_id = ${operatorId}::uuid
+  `.catch(() => null);
+
+  await notifyCustomerTripCompleted(sql, {
+    ...trip,
+    finalFareTzs: trip.finalFareTzs ?? trip.estimatedFareTzs,
+  });
+
+  emitPartnerRealtimeEvent({ operatorId, reason: "trip_payment_confirmed" });
+  return { confirmed: true };
+}
 
 export async function POST(request: Request) {
   const auth = await verifyPartnerRequest(request);
@@ -70,7 +461,9 @@ export async function POST(request: Request) {
   const operatorId = auth.partner.id;
 
   try {
-    const sql = getSql(process.env.DATABASE_URL ?? process.env.PARTNER_DATABASE_URL);
+    const sql = getSql(
+      process.env.PARTNER_DATABASE_URL ?? process.env.DATABASE_URL
+    );
 
     if (d.action === "ACCEPT_OFFER") {
       const [offerRows, opRows] = await Promise.all([
@@ -105,21 +498,25 @@ export async function POST(request: Request) {
       }>)[0];
 
       if (!offer || offer.status !== "PENDING") {
-        return NextResponse.json({ error: "OFFER_NOT_AVAILABLE" }, { status: 409 });
+        return NextResponse.json(
+          { error: "OFFER_NOT_AVAILABLE" },
+          { status: 409 }
+        );
       }
 
-      const assignedTransportType = op?.transportType ?? auth.partner.transportType;
+      const assignedTransportType =
+        op?.transportType ?? auth.partner.transportType;
       if (offer.transportType !== assignedTransportType) {
         return NextResponse.json(
           {
             error: "TRANSPORT_CATEGORY_MISMATCH",
-            message: "Operators can only accept trip offers matching their assigned vehicle category.",
+            message:
+              "Operators can only accept trip offers matching their assigned vehicle category.",
           },
           { status: 403 }
         );
       }
 
-      // Lock the offer and trip, award the trip, and supersede every other offer in one statement.
       const acceptanceRows = await sql`
         WITH eligible AS MATERIALIZED (
           SELECT o.trip_id
@@ -171,8 +568,12 @@ export async function POST(request: Request) {
         )
         SELECT id FROM assigned_trip
       `;
+
       if (acceptanceRows.length === 0) {
-        return NextResponse.json({ error: "TRIP_ALREADY_ASSIGNED" }, { status: 409 });
+        return NextResponse.json(
+          { error: "TRIP_ALREADY_ASSIGNED" },
+          { status: 409 }
+        );
       }
 
       emitPartnerRealtimeEvent({
@@ -180,29 +581,13 @@ export async function POST(request: Request) {
         reason: "offer_accepted",
       });
 
-      const customerRows = await sql`
-        SELECT customer_id AS "customerId", trip_code AS "tripCode", pickup_label AS "pickupLabel"
-        FROM trip.trips WHERE id = ${offer.tripId}::uuid LIMIT 1
-      ` as Array<{ customerId: string; tripCode: string; pickupLabel: string }>;
-      const customer = customerRows[0];
-      if (customer) {
-        const title = `Rider confirmed trip ${customer.tripCode}`;
-        const body = `${op?.fullName ?? auth.partner.name} is on the way to ${customer.pickupLabel}.`;
-        const notifSql = getSql(process.env.NOTIF_DATABASE_URL ?? process.env.PARTNER_DATABASE_URL ?? process.env.DATABASE_URL);
-        await notifSql`
-          INSERT INTO notif.messages (user_id, channel, event_subject, locale, title, body, payload, status, provider_ref)
-          VALUES (${customer.customerId}::uuid, 'WEB_PUSH', 'trip.operator_confirmed', 'en', ${title}, ${body}, ${JSON.stringify({ tripId: offer.tripId, tripCode: customer.tripCode, operatorName: op?.fullName ?? auth.partner.name, url: `/trips` })}::jsonb, 'SENT', ${`trip-confirmed-${offer.tripId}`})
-        `.catch((err) => console.error("Customer trip confirmation notification failed:", err));
-        waitUntil(deliverWebPushToCustomer(customer.customerId, {
-          title,
-          body,
-          url: "/trips",
-          eventSubject: "trip.operator_confirmed",
-          data: { tripId: offer.tripId, tripCode: customer.tripCode },
-        }).catch((err) => {
-          console.error("Customer trip confirmation push failed:", err);
-          return null;
-        }));
+      const trip = await loadTrip(sql, operatorId, offer.tripId);
+      if (trip) {
+        await notifyCustomerTripConfirmed(
+          sql,
+          op?.fullName ?? auth.partner.name,
+          trip
+        );
       }
 
       return NextResponse.json({ accepted: true, tripId: offer.tripId });
@@ -216,300 +601,286 @@ export async function POST(request: Request) {
           AND operator_id = ${operatorId}::uuid
           AND status = 'PENDING'
       `;
-      emitPartnerRealtimeEvent({
-        operatorId,
-        reason: "offer_declined",
-      });
+      emitPartnerRealtimeEvent({ operatorId, reason: "offer_declined" });
       return NextResponse.json({ declined: true, offerId: d.offerId });
     }
 
-    if (d.action === "ARRIVE") {
-      const updated = await sql`
+    if (d.action === "CONFIRM_TRIP") {
+      const trip = await loadTrip(sql, operatorId, d.tripId);
+      if (!trip) {
+        return NextResponse.json({ error: "TRIP_NOT_FOUND" }, { status: 404 });
+      }
+      if (
+        !["ASSIGNED", "ARRIVED_AT_PICKUP", "IN_PROGRESS", "SOS_ACTIVE"].includes(
+          trip.status
+        )
+      ) {
+        return NextResponse.json(
+          { error: "INVALID_STATE_TRANSITION" },
+          { status: 409 }
+        );
+      }
+
+      const sent = await notifyCustomerTripConfirmed(
+        sql,
+        auth.partner.name,
+        trip
+      );
+      emitPartnerRealtimeEvent({ operatorId, reason: "trip_confirmed" });
+      return NextResponse.json({
+        confirmed: true,
+        alreadyConfirmed: !sent,
+        tripId: trip.id,
+        tripCode: trip.tripCode,
+      });
+    }
+
+    if (d.action === "ARRIVE_PICKUP" || d.action === "ARRIVE") {
+      const updated = (await sql`
         UPDATE trip.trips
         SET status = 'ARRIVED_AT_PICKUP', arrived_at = NOW(), updated_at = NOW()
-        WHERE id = ${d.tripId}::uuid AND operator_id = ${operatorId}::uuid AND status = 'ASSIGNED'
+        WHERE id = ${d.tripId}::uuid
+          AND operator_id = ${operatorId}::uuid
+          AND status = 'ASSIGNED'
         RETURNING id, status
-      `;
+      `) as Array<{ id: string; status: string }>;
       if (!updated[0]) {
-        return NextResponse.json({ error: "INVALID_STATE_TRANSITION" }, { status: 409 });
+        return NextResponse.json(
+          { error: "INVALID_STATE_TRANSITION" },
+          { status: 409 }
+        );
       }
       emitPartnerRealtimeEvent({ operatorId, reason: "trip_arrived" });
       return NextResponse.json({ arrived: true, trip: updated[0] });
     }
 
-    if (d.action === "GPS_UPDATE") {
-      const active = await sql`
-        SELECT id, transport_type AS "transportType", status
-        FROM trip.trips
-        WHERE id = ${d.tripId}::uuid AND operator_id = ${operatorId}::uuid
-          AND status IN ('ASSIGNED', 'ARRIVED_AT_PICKUP', 'IN_PROGRESS')
-        LIMIT 1
-      ` as Array<{ id: string; transportType: "BODABODA" | "BAJAJI"; status: string }>;
-      if (!active[0]) return NextResponse.json({ error: "TRIP_NOT_ACTIVE" }, { status: 409 });
-      const boundary = await sql`
-        SELECT ST_Contains((SELECT geom FROM geo.zones WHERE id = 'unguja-island'), ST_SetSRID(ST_MakePoint(${d.lng}, ${d.lat}), 4326)) AS inside
-      ` as Array<{ inside: boolean }>;
-      if (!boundary[0]?.inside) return NextResponse.json({ error: "OUTSIDE_UNGUJA_SERVICE_AREA" }, { status: 422 });
-      await sql`
-        UPDATE location.operator_positions
-        SET lat = ${d.lat}, lng = ${d.lng}, heading = ${d.heading}, speed_kmh = ${d.speedKmh},
-            geom = ST_SetSRID(ST_MakePoint(${d.lng}, ${d.lat}), 4326),
-            active_trip_id = ${d.tripId}::uuid, is_busy = TRUE, last_seen_at = NOW()
-        WHERE operator_id = ${operatorId}::uuid
-      `;
-      if (active[0].status === "IN_PROGRESS") {
-        await sql`
-          INSERT INTO location.trip_breadcrumbs (trip_id, operator_id, lat, lng, heading, speed_kmh)
-          VALUES (${d.tripId}::uuid, ${operatorId}::uuid, ${d.lat}, ${d.lng}, ${d.heading}, ${d.speedKmh})
-        `;
-      }
-      emitPartnerRealtimeEvent({ operatorId, reason: "trip_location_updated" });
-      return NextResponse.json({ recorded: true });
-    }
-
-    if (d.action === "START") {
-      const rows = (await sql`
-        SELECT id, status
-        FROM trip.trips
-        WHERE id = ${d.tripId}::uuid AND operator_id = ${operatorId}::uuid
-        LIMIT 1
-      `) as Array<{ id: string; status: string }>;
-      const trip = rows[0];
-      if (!trip || trip.status !== "ARRIVED_AT_PICKUP") {
-        return NextResponse.json({ error: "INVALID_STATE_TRANSITION" }, { status: 409 });
-      }
-      const updated = await sql`
+    if (d.action === "COMPLETE_PICKUP" || d.action === "START") {
+      const updated = (await sql`
         UPDATE trip.trips
         SET status = 'IN_PROGRESS', started_at = NOW(), updated_at = NOW()
         WHERE id = ${d.tripId}::uuid
+          AND operator_id = ${operatorId}::uuid
+          AND status = 'ARRIVED_AT_PICKUP'
         RETURNING id, status
-      `;
+      `) as Array<{ id: string; status: string }>;
+      if (!updated[0]) {
+        return NextResponse.json(
+          { error: "INVALID_STATE_TRANSITION" },
+          { status: 409 }
+        );
+      }
       emitPartnerRealtimeEvent({ operatorId, reason: "trip_started" });
       return NextResponse.json({ started: true, trip: updated[0] });
     }
 
-    if (d.action === "COMPLETE_TRIP") {
-      const distanceRows = await sql`
-        SELECT COALESCE(SUM(ST_DistanceSphere(previous_geom, geom)), 0)::int AS meters
-        FROM (
-          SELECT ST_SetSRID(ST_MakePoint(lng, lat), 4326) AS geom,
-                 LAG(ST_SetSRID(ST_MakePoint(lng, lat), 4326)) OVER (ORDER BY recorded_at) AS previous_geom
-          FROM location.trip_breadcrumbs
-          WHERE trip_id = ${d.tripId}::uuid AND operator_id = ${operatorId}::uuid
-        ) route_points
-        WHERE previous_geom IS NOT NULL
-      ` as Array<{ meters: number }>;
-      const trackedDistance = Number(distanceRows[0]?.meters ?? 0);
-      const completed = await sql`
-        UPDATE trip.trips
-        SET status = 'COMPLETED_UNPAID',
-            distance_meters = CASE WHEN ${trackedDistance} >= 100 THEN ${trackedDistance} ELSE distance_meters END,
-            duration_seconds = GREATEST(1, EXTRACT(EPOCH FROM (NOW() - COALESCE(started_at, NOW())))::int),
-            final_fare_tzs = estimated_fare_tzs,
-            completed_at = NOW(), updated_at = NOW()
-        WHERE id = ${d.tripId}::uuid AND operator_id = ${operatorId}::uuid AND status = 'IN_PROGRESS'
-        RETURNING id, estimated_fare_tzs AS "fareTzs", distance_meters AS "distanceMeters", duration_seconds AS "durationSeconds"
-      `;
-      if (!completed[0]) return NextResponse.json({ error: "INVALID_STATE_TRANSITION" }, { status: 409 });
-      emitPartnerRealtimeEvent({ operatorId, reason: "trip_destination_reached" });
-      return NextResponse.json({ completed: true, trip: completed[0] });
-    }
-
-    if (d.action === "CONFIRM_DIGITAL") {
-      const tripRows = await sql`
-        SELECT status, payment_method AS "paymentMethod"
+    if (d.action === "GPS_UPDATE") {
+      const activeRows = (await sql`
+        SELECT id, status
         FROM trip.trips
-        WHERE id = ${d.tripId}::uuid AND operator_id = ${operatorId}::uuid
+        WHERE id = ${d.tripId}::uuid
+          AND operator_id = ${operatorId}::uuid
+          AND status IN ('ASSIGNED', 'ARRIVED_AT_PICKUP', 'IN_PROGRESS', 'SOS_ACTIVE')
         LIMIT 1
-      ` as Array<{ status: string; paymentMethod: string }>;
-      const trip = tripRows[0];
-      if (!trip || !["MOBILE_MONEY", "CARD"].includes(trip.paymentMethod)) {
-        return NextResponse.json({ error: "INVALID_PAYMENT_METHOD" }, { status: 409 });
+      `) as Array<{ id: string; status: string }>;
+      const active = activeRows[0];
+      if (!active) {
+        return NextResponse.json({ error: "TRIP_NOT_ACTIVE" }, { status: 409 });
       }
-      if (trip.status === "PAID_COMPLETED") return NextResponse.json({ confirmed: true });
-      const paymentRows = await sql`
-        SELECT id FROM finance.payments
-        WHERE trip_id = ${d.tripId}::uuid AND status = 'CONFIRMED'
-        ORDER BY confirmed_at DESC NULLS LAST LIMIT 1
-      `;
-      if (!paymentRows[0]) {
-        return NextResponse.json({ error: "PAYMENT_NOT_CONFIRMED", message: "The customer payment has not been confirmed yet." }, { status: 409 });
-      }
-      const updated = await sql`
-        UPDATE trip.trips SET status = 'PAID_COMPLETED', updated_at = NOW()
-        WHERE id = ${d.tripId}::uuid AND operator_id = ${operatorId}::uuid AND status = 'COMPLETED_UNPAID'
-        RETURNING id
-      `;
-      if (!updated[0]) return NextResponse.json({ error: "INVALID_STATE_TRANSITION" }, { status: 409 });
-      await sql`UPDATE location.operator_positions SET is_busy = FALSE, active_trip_id = NULL, last_seen_at = NOW() WHERE operator_id = ${operatorId}::uuid`;
-      emitPartnerRealtimeEvent({ operatorId, reason: "trip_payment_confirmed" });
-      return NextResponse.json({ confirmed: true });
-    }
 
-    // COMPLETE_CASH: complete trip + record zero-drift double-entry Cash commission journal
-    const tripRows = (await sql`
-      SELECT id, trip_code AS "tripCode", customer_id AS "customerId",
-             estimated_fare_tzs AS "estimatedFareTzs", gross_fare_tzs AS "grossFareTzs",
-             discount_tzs AS "discountTzs", commission_tzs AS "commissionTzs",
-             operator_net_tzs AS "operatorNetTzs", status
-      FROM trip.trips
-      WHERE id = ${d.tripId}::uuid AND operator_id = ${operatorId}::uuid
-      LIMIT 1
-    `) as Array<{
-      id: string;
-      tripCode: string;
-      customerId: string;
-      estimatedFareTzs: number;
-      grossFareTzs: number;
-      discountTzs: number;
-      commissionTzs: number;
-      operatorNetTzs: number;
-      status: string;
-    }>;
-
-    const trip = tripRows[0];
-    if (!trip || (trip.status !== "IN_PROGRESS" && trip.status !== "COMPLETED_UNPAID")) {
-      return NextResponse.json({ error: "INVALID_STATE_TRANSITION" }, { status: 409 });
-    }
-
-    await sql`
-      UPDATE trip.trips
-      SET status = 'PAID_COMPLETED',
-          final_fare_tzs = ${trip.estimatedFareTzs},
-          completed_at = NOW(),
-          updated_at = NOW()
-      WHERE id = ${trip.id}::uuid
-    `;
-
-    await sql`
-      UPDATE location.operator_positions
-      SET is_busy = FALSE, active_trip_id = NULL, last_seen_at = NOW()
-      WHERE operator_id = ${operatorId}::uuid
-    `;
-
-    // Balanced double-entry journal: Operator COMMISSION_FLOAT (-commissionTzs) <-> PLATFORM_COMMISSION (+commissionTzs)
-    const idemKey = `cash-${trip.id}`;
-    const existingPay = await sql`
-      SELECT id FROM finance.payments WHERE idempotency_key = ${idemKey} LIMIT 1
-    `;
-    if (existingPay.length === 0 && trip.commissionTzs > 0) {
-      await sql`
-        INSERT INTO finance.wallet_accounts (owner_id, account_type, currency, balance_tzs)
-        VALUES
-          (${operatorId}::uuid, 'COMMISSION_FLOAT', 'TZS', 0),
-          (${PLATFORM_OWNER_ID}::uuid, 'PLATFORM_COMMISSION', 'TZS', 0)
-        ON CONFLICT (owner_id, account_type) DO NOTHING
-      `;
-
-      const [opFloatRows, platCommRows] = await Promise.all([
-        sql`
-          UPDATE finance.wallet_accounts
-          SET balance_tzs = balance_tzs - ${trip.commissionTzs},
-              is_float_blocked = (balance_tzs - ${trip.commissionTzs}) < -5000,
-              updated_at = NOW()
-          WHERE owner_id = ${operatorId}::uuid AND account_type = 'COMMISSION_FLOAT'
-          RETURNING id, balance_tzs::bigint AS "balanceTzs", is_float_blocked AS "isFloatBlocked"
-        `,
-        sql`
-          UPDATE finance.wallet_accounts
-          SET balance_tzs = balance_tzs + ${trip.commissionTzs},
-              updated_at = NOW()
-          WHERE owner_id = ${PLATFORM_OWNER_ID}::uuid AND account_type = 'PLATFORM_COMMISSION'
-          RETURNING id, balance_tzs::bigint AS "balanceTzs"
-        `,
-      ]);
-
-      const opFloat = opFloatRows[0] as { id: string; balanceTzs: string; isFloatBlocked: boolean };
-      const platComm = platCommRows[0] as { id: string; balanceTzs: string };
-      const journalId = randomUUID();
+      const profileRows = (await sql`
+        SELECT transport_type AS "transportType",
+               operator_title AS "operatorTitle",
+               plate_number AS "plateNumber",
+               home_kituo AS "homeKituo"
+        FROM operator.profiles
+        WHERE user_id = ${operatorId}::uuid
+        LIMIT 1
+      `) as Array<{
+        transportType: "BODABODA" | "BAJAJI";
+        operatorTitle: "RIDER" | "DRIVER";
+        plateNumber: string;
+        homeKituo: string;
+      }>;
+      const profile = profileRows[0];
 
       await sql`
-        INSERT INTO finance.ledger_entries (
-          journal_id, idempotency_key, account_id, owner_id, account_type,
-          delta_tzs, balance_after_tzs, entry_type, trip_id, reference
-        )
-        VALUES
-          (
-            ${journalId}::uuid, ${idemKey}, ${opFloat.id}::uuid, ${operatorId}::uuid,
-            'COMMISSION_FLOAT', ${-trip.commissionTzs}, ${Number(opFloat.balanceTzs)},
-            'CASH_COMMISSION_DEBIT', ${trip.id}::uuid, ${trip.tripCode}
-          ),
-          (
-            ${journalId}::uuid, ${idemKey}, ${platComm.id}::uuid, ${PLATFORM_OWNER_ID}::uuid,
-            'PLATFORM_COMMISSION', ${trip.commissionTzs}, ${Number(platComm.balanceTzs)},
-            'PLATFORM_COMMISSION_CREDIT', ${trip.id}::uuid, ${trip.tripCode}
-          )
-      `;
-
-      await sql`
-        INSERT INTO finance.payments (
-          idempotency_key, trip_id, customer_id, operator_id, payment_method, provider,
-          gross_fare_tzs, discount_tzs, customer_paid_tzs, commission_tzs,
-          operator_net_tzs, float_offset_tzs, status, confirmed_at
+        INSERT INTO location.operator_positions (
+          operator_id, transport_type, operator_title, plate_number, home_kituo,
+          is_online, is_busy, active_trip_id, lat, lng, heading, speed_kmh,
+          geom, last_seen_at
         )
         VALUES (
-          ${idemKey}, ${trip.id}::uuid, ${trip.customerId}::uuid, ${operatorId}::uuid,
-          'CASH', 'CASH_TZS', ${trip.grossFareTzs}, ${trip.discountTzs},
-          ${trip.estimatedFareTzs}, ${trip.commissionTzs}, ${trip.operatorNetTzs},
-          0, 'CONFIRMED', NOW()
+          ${operatorId}::uuid,
+          ${profile?.transportType ?? auth.partner.transportType},
+          ${profile?.operatorTitle ?? (auth.partner.transportType === "BAJAJI" ? "DRIVER" : "RIDER")},
+          ${profile?.plateNumber ?? ""},
+          ${profile?.homeKituo ?? ""},
+          TRUE, TRUE, ${d.tripId}::uuid,
+          ${d.lat}, ${d.lng}, ${d.heading}, ${d.speedKmh},
+          ST_SetSRID(ST_MakePoint(${d.lng}, ${d.lat}), 4326),
+          NOW()
         )
+        ON CONFLICT (operator_id) DO UPDATE SET
+          lat = EXCLUDED.lat,
+          lng = EXCLUDED.lng,
+          heading = EXCLUDED.heading,
+          speed_kmh = EXCLUDED.speed_kmh,
+          geom = EXCLUDED.geom,
+          active_trip_id = EXCLUDED.active_trip_id,
+          is_busy = TRUE,
+          is_online = TRUE,
+          last_seen_at = NOW()
       `;
+
+      if (active.status === "IN_PROGRESS" || active.status === "SOS_ACTIVE") {
+        await sql`
+          INSERT INTO location.trip_breadcrumbs (
+            trip_id, operator_id, lat, lng, heading, speed_kmh
+          )
+          VALUES (
+            ${d.tripId}::uuid, ${operatorId}::uuid,
+            ${d.lat}, ${d.lng}, ${d.heading}, ${d.speedKmh}
+          )
+        `;
+      }
+
+      emitPartnerRealtimeEvent({
+        operatorId,
+        reason: "trip_location_updated",
+      });
+      return NextResponse.json({
+        recorded: true,
+        tripStatus: active.status,
+      });
     }
 
-    const titleEn = `Trip ${trip.tripCode} Completed`;
-    const bodyEn = `Net earnings +TZS ${Number(trip.operatorNetTzs).toLocaleString()} recorded.`;
-    const titleSw = `Safari ${trip.tripCode} Imekamilika`;
-    const bodySw = `Mapato halisi +TZS ${Number(trip.operatorNetTzs).toLocaleString()} yamerekodiwa.`;
+    if (d.action === "COMPLETE_TRIP") {
+      const completed = await completeTrip(sql, operatorId, d.tripId);
+      if (!completed.completed) {
+        return NextResponse.json(
+          { error: "INVALID_STATE_TRANSITION" },
+          { status: completed.status }
+        );
+      }
+      emitPartnerRealtimeEvent({
+        operatorId,
+        reason: "trip_destination_reached",
+      });
+      return NextResponse.json({
+        completed: true,
+        trip: completed.trip,
+      });
+    }
 
-    await sql`
-      INSERT INTO notif.messages (
-        user_id, phone, channel, event_subject, locale, title, body, payload, status, provider_ref
-      )
-      VALUES (
-        ${operatorId}::uuid,
-        ${auth.partner.phone},
-        'WEB_PUSH',
-        'trip.completed',
-        'en',
-        ${titleEn},
-        ${bodyEn},
-        ${JSON.stringify({
-          titleSw,
-          bodySw,
-          titleEn,
-          bodyEn,
+    if (
+      d.action === "CONFIRM_PAYMENT" ||
+      d.action === "COMPLETE_CASH" ||
+      d.action === "CONFIRM_DIGITAL"
+    ) {
+      let trip = await loadTrip(sql, operatorId, d.tripId);
+      if (!trip) {
+        return NextResponse.json({ error: "TRIP_NOT_FOUND" }, { status: 404 });
+      }
+
+      if (trip.status === "PAID_COMPLETED") {
+        return NextResponse.json({
+          confirmed: true,
+          alreadyFinalized: true,
           tripId: trip.id,
-          tripCode: trip.tripCode,
-          operatorNetTzs: trip.operatorNetTzs,
-          url: "/partner/tripshistory/",
-        })}::jsonb,
-        'SENT',
-        'trip-completed'
-      )
-    `.catch(() => null);
+          finalFareTzs: trip.finalFareTzs ?? trip.estimatedFareTzs,
+        });
+      }
 
-    emitPartnerRealtimeEvent({
-      operatorId,
-      reason: "trip_completed",
-    });
+      if (trip.status === "IN_PROGRESS") {
+        const completed = await completeTrip(sql, operatorId, d.tripId);
+        if (!completed.completed) {
+          return NextResponse.json(
+            { error: "INVALID_STATE_TRANSITION" },
+            { status: 409 }
+          );
+        }
+        trip = (await loadTrip(sql, operatorId, d.tripId)) ?? trip;
+      }
 
-    void deliverWebPushToUser(operatorId, {
-      title: titleEn,
-      body: bodyEn,
-      url: "/partner/tripshistory/",
-      eventSubject: "trip.completed",
-    }).catch(() => null);
+      if (trip.status !== "COMPLETED_UNPAID") {
+        return NextResponse.json(
+          { error: "TRIP_NOT_READY_FOR_PAYMENT" },
+          { status: 409 }
+        );
+      }
 
-    return NextResponse.json({
-      completed: true,
-      tripId: trip.id,
-      finalFareTzs: trip.estimatedFareTzs,
-      commissionTzs: trip.commissionTzs,
-      operatorNetTzs: trip.operatorNetTzs,
-    });
+      if (trip.paymentMethod === "CASH") {
+        await settleCashPayment(sql, operatorId, trip);
+      } else {
+        await settleDigitalPayment(sql, operatorId, trip);
+      }
+
+      const settled = await finalizeTripPayment(sql, operatorId, trip);
+      if (!settled.confirmed) {
+        return NextResponse.json(
+          { error: "INVALID_STATE_TRANSITION" },
+          { status: 409 }
+        );
+      }
+
+      return NextResponse.json({
+        confirmed: true,
+        tripId: trip.id,
+        finalFareTzs: trip.finalFareTzs ?? trip.estimatedFareTzs,
+        commissionTzs: trip.commissionTzs,
+        operatorNetTzs: trip.operatorNetTzs,
+      });
+    }
+
+    if (d.action === "TRIP_FINALIZED") {
+      const trip = await loadTrip(sql, operatorId, d.tripId);
+      if (!trip) {
+        return NextResponse.json({ error: "TRIP_NOT_FOUND" }, { status: 404 });
+      }
+      if (trip.status !== "PAID_COMPLETED") {
+        return NextResponse.json(
+          { error: "TRIP_NOT_FINALIZED" },
+          { status: 409 }
+        );
+      }
+      return NextResponse.json({
+        finalized: true,
+        tripId: trip.id,
+        tripCode: trip.tripCode,
+        finalFareTzs: trip.finalFareTzs ?? trip.estimatedFareTzs,
+        operatorNetTzs: trip.operatorNetTzs,
+      });
+    }
+
+    if (d.action === "VIEW_HISTORY") {
+      const trips = await sql`
+        SELECT id,
+               trip_code AS "tripCode",
+               status,
+               pickup_label AS "pickupLabel",
+               dropoff_label AS "dropoffLabel",
+               payment_method AS "paymentMethod",
+               COALESCE(final_fare_tzs, estimated_fare_tzs)::int AS "fareTzs",
+               distance_meters::int AS "distanceMeters",
+               duration_seconds::int AS "durationSeconds",
+               completed_at AS "completedAt",
+               created_at AS "createdAt"
+        FROM trip.trips
+        WHERE operator_id = ${operatorId}::uuid
+          AND status IN ('PAID_COMPLETED', 'COMPLETED_UNPAID')
+        ORDER BY COALESCE(completed_at, updated_at) DESC
+        LIMIT 50
+      `;
+      return NextResponse.json({ trips });
+    }
+
+    return NextResponse.json({ error: "UNKNOWN_ACTION" }, { status: 400 });
   } catch (err) {
     return NextResponse.json(
-      { error: "TRIP_ACTION_FAILED", message: err instanceof Error ? err.message : "DB error" },
+      {
+        error: "TRIP_ACTION_FAILED",
+        message: err instanceof Error ? err.message : "DB error",
+      },
       { status: 500 }
     );
   }

@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useRouter } from "next/navigation";
 import {
   Banknote,
   Bike,
@@ -79,6 +80,7 @@ function PartnerTripsContent({
   isBodabodaRider: boolean;
 }) {
   const sw = locale === "sw";
+  const router = useRouter();
   const { snapshot } = usePartnerRealtime();
   const [range, setRange] = React.useState<"today" | "week" | "all">("all");
   const [statusFilter, setStatusFilter] = React.useState<
@@ -129,8 +131,16 @@ function PartnerTripsContent({
         await loadTrips(true);
         return;
       }
+      const accepted = (await res.json().catch(() => null)) as {
+        tripId?: string;
+      } | null;
       setStatusNotice(sw ? "Safari imekubaliwa!" : "Trip accepted!");
       await loadTrips(true);
+      if (accepted?.tripId) {
+        router.push(
+          `/partner/trips/confirm?tripId=${encodeURIComponent(accepted.tripId)}&lang=${locale}`
+        );
+      }
     } finally {
       setOfferBusy(false);
     }

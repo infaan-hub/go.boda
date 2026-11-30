@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import {
   Bell,
+  CheckCircle2,
   FileCheck2,
   Flame,
   History,
@@ -14,6 +15,7 @@ import {
   Moon,
   Power,
   Radio,
+  Route,
   ShieldCheck,
   Sun,
   TrendingUp,
@@ -91,6 +93,13 @@ function PartnerPortalShellInner({
     {
       href: "/partner/trips",
       label: locale === "sw" ? "Safari" : "Trips",
+      icon: Route,
+      badge: pendingOffersCount,
+      badgeTone: "emerald" as const,
+    },
+    {
+      href: "/partner/trips/history",
+      label: locale === "sw" ? "Historia" : "History",
       icon: History,
       badge: 0,
       badgeTone: "teal" as const,

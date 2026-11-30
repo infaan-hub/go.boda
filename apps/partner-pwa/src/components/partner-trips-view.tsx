@@ -1,6 +1,8 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   Banknote,
   Bike,
@@ -79,6 +81,7 @@ function PartnerTripsContent({
   isBodabodaRider: boolean;
 }) {
   const sw = locale === "sw";
+  const router = useRouter();
   const { snapshot } = usePartnerRealtime();
   const [range, setRange] = React.useState<"today" | "week" | "all">("all");
   const [statusFilter, setStatusFilter] = React.useState<
@@ -129,8 +132,17 @@ function PartnerTripsContent({
         await loadTrips(true);
         return;
       }
+      const accepted = (await res.json().catch(() => null)) as {
+        tripId?: string;
+      } | null;
+      const tripId = accepted?.tripId;
       setStatusNotice(sw ? "Safari imekubaliwa!" : "Trip accepted!");
       await loadTrips(true);
+      if (tripId) {
+        router.push(
+          `/partner/trips/confirm?tripId=${encodeURIComponent(tripId)}&lang=${locale}`
+        );
+      }
     } finally {
       setOfferBusy(false);
     }
@@ -255,6 +267,43 @@ function PartnerTripsContent({
           </span>
         ) : null}
       </div>
+
+      {/* Live active trip shortcut */}
+      {snapshot?.activeTrip
+        ? (() => {
+            const live = snapshot.activeTrip;
+            const href =
+              live.status === "ASSIGNED" ||
+              live.status === "ARRIVED_AT_PICKUP"
+                ? `/partner/trips/confirm?tripId=${live.id}&lang=${locale}`
+                : live.status === "COMPLETED_UNPAID"
+                  ? `/partner/trips/destination?tripId=${live.id}&lang=${locale}`
+                  : `/partner/trips/pickup?tripId=${live.id}&lang=${locale}`;
+            return (
+              <Link
+                href={href}
+                className="flex items-center justify-between gap-3 rounded-3xl border border-[#B86B2B]/40 bg-[#B86B2B]/10 p-4 transition hover:bg-[#B86B2B]/15"
+              >
+                <div className="min-w-0">
+                  <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#8E4F1D]">
+                    {sw ? "SAFARI INAENDELEA" : "TRIP IN PROGRESS"}
+                  </p>
+                  <p className="mt-0.5 truncate text-sm font-extrabold text-[#122927]">
+                    {live.tripCode} · {live.pickupLabel} → {live.dropoffLabel}
+                  </p>
+                  <p className="mt-0.5 text-[11px] font-semibold text-[#8E4F1D]/80">
+                    {live.status.replace(/_/g, " ")} ·{" "}
+                    {formatTzs(live.finalFareTzs ?? live.estimatedFareTzs)}
+                  </p>
+                </div>
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#17645F] px-3.5 py-2 text-xs font-bold text-[#F3EEE8]">
+                  {sw ? "Endelea" : "Continue"}
+                  <ExternalLink className="h-3.5 w-3.5" />
+                </span>
+              </Link>
+            );
+          })()
+        : null}
 
       {/* Range & Status Filters */}
       <div className="flex flex-wrap items-center justify-between gap-2">
