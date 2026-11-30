@@ -883,7 +883,7 @@ export function CustomerHomeView({
       {/* Editorial Bodaboda Scroll-Transition Hero */}
       {activeTab === "book" ? (
         <EditorialScrollHero
-          eyebrowItems={["BODABODA", "BAJAJI", "STONE TOWN", "UNGUJA"]}
+          eyebrowItems={[]}
           displayWordLeft={locale === "sw" ? "Pata Usafiri." : "Find Your Ride."}
           displayWordRight="Go."
           taglineLines={
