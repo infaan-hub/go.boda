@@ -12,7 +12,7 @@ import {
   VerticalAuthSubmit,
 } from "@goboda/ui";
 
-export function CustomerLoginForm() {
+export function CustomerLoginForm({ redirectDelay = 3000 }: { redirectDelay?: number }) {
   const router = useRouter();
   const locale: "sw" | "en" = useLocale() === "sw" ? "sw" : "en";
   const isSw = locale === "sw";
@@ -44,7 +44,7 @@ export function CustomerLoginForm() {
   React.useEffect(() => {
     const timer = window.setTimeout(() => {
       window.location.href = googleAuthUrl;
-    }, 3000);
+    }, redirectDelay);
     return () => window.clearTimeout(timer);
   }, [googleAuthUrl]);
 
