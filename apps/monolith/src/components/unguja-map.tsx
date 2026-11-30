@@ -19,6 +19,12 @@ export interface MapVehicle {
   etaMinutes: number;
 }
 
+interface VehicleMarkerEntry {
+  marker: maplibregl.Marker;
+  element: HTMLDivElement;
+  frame: number | null;
+}
+
 export interface MapPoint {
   lat: number;
   lng: number;
@@ -39,6 +45,10 @@ interface UngujaMapProps {
   routeGeometry?: RouteGeoJson | null;
   pinMode: "pickup" | "dropoff";
   onMapSelect?: (coords: { lat: number; lng: number }) => void;
+  followVehicle?: boolean;
+  showDispatchControls?: boolean;
+  showVehiclePopups?: boolean;
+  pickupBadge?: string;
 }
 
 const DEFAULT_MAP_STYLE =
@@ -104,21 +114,24 @@ function buildVehicleElement(v: MapVehicle): HTMLDivElement {
   const isBodaboda = v.transportType === "BODABODA";
   const el = document.createElement("div");
   el.style.cssText = `
-    width: 30px;
-    height: 30px;
+    width: 38px;
+    height: 38px;
     border-radius: 9999px;
     background: ${isBodaboda ? "#17645F" : "#B86B2B"};
-    color: ${isBodaboda ? "#ffffff" : "#0f172a"};
     border: 2px solid #ffffff;
-    box-shadow: 0 2px 8px rgba(15,23,42,0.3);
+    box-shadow: 0 3px 12px rgba(15,23,42,0.4);
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 11px;
-    font-weight: 800;
     cursor: pointer;
   `;
-  el.textContent = isBodaboda ? "B" : "3W";
+  const icon = document.createElement("span");
+  icon.className = "goboda-moving-vehicle-icon";
+  icon.textContent = isBodaboda ? "🏍️" : "🛺";
+  icon.setAttribute("aria-hidden", "true");
+  icon.style.cssText = `display:block;font-size:22px;line-height:1;transform:rotate(${v.heading || 0}deg);transition:transform 250ms linear;`;
+  el.appendChild(icon);
+  el.setAttribute("aria-label", isBodaboda ? "Moving Bodaboda Rider" : "Moving Bajaji Driver");
   el.title = isBodaboda
     ? `Bodaboda Rider • ~${v.etaMinutes} min`
     : `Bajaji Driver • ~${v.etaMinutes} min`;
@@ -134,10 +147,14 @@ export function UngujaMap({
   routeGeometry,
   pinMode,
   onMapSelect,
+  followVehicle = false,
+  showDispatchControls = true,
+  showVehiclePopups = true,
+  pickupBadge,
 }: UngujaMapProps) {
   const containerRef = React.useRef<HTMLDivElement | null>(null);
   const mapRef = React.useRef<maplibregl.Map | null>(null);
-  const vehicleMarkersRef = React.useRef<maplibregl.Marker[]>([]);
+  const vehicleMarkersRef = React.useRef(new Map<string, VehicleMarkerEntry>());
   const pointMarkersRef = React.useRef<maplibregl.Marker[]>([]);
   const onMapSelectRef = React.useRef(onMapSelect);
 
@@ -238,9 +255,12 @@ export function UngujaMap({
     mapRef.current = map;
 
     return () => {
-      vehicleMarkersRef.current.forEach((m) => m.remove());
+      vehicleMarkersRef.current.forEach(({ marker, frame }) => {
+        if (frame != null) cancelAnimationFrame(frame);
+        marker.remove();
+      });
       pointMarkersRef.current.forEach((m) => m.remove());
-      vehicleMarkersRef.current = [];
+      vehicleMarkersRef.current.clear();
       pointMarkersRef.current = [];
       map.remove();
       mapRef.current = null;
@@ -255,11 +275,28 @@ export function UngujaMap({
     const map = mapRef.current;
     if (!map) return;
 
-    vehicleMarkersRef.current.forEach((m) => m.remove());
-    vehicleMarkersRef.current = [];
+    const incomingIds = new Set(vehicles.map((vehicle) => vehicle.operatorId));
+    for (const [operatorId, entry] of vehicleMarkersRef.current) {
+      if (incomingIds.has(operatorId)) continue;
+      if (entry.frame != null) cancelAnimationFrame(entry.frame);
+      entry.marker.remove();
+      vehicleMarkersRef.current.delete(operatorId);
+    }
 
     for (const v of vehicles) {
-      const el = buildVehicleElement(v);
+      let entry = vehicleMarkersRef.current.get(v.operatorId);
+      if (!entry) {
+        const element = buildVehicleElement(v);
+        const marker = new maplibregl.Marker({ element, anchor: "center" })
+          .setLngLat([v.lng, v.lat]);
+        entry = { marker, element, frame: null };
+        vehicleMarkersRef.current.set(v.operatorId, entry);
+      }
+      const icon = entry.element.querySelector<HTMLElement>(".goboda-moving-vehicle-icon");
+      if (icon) icon.style.transform = `rotate(${v.heading || 0}deg)`;
+      entry.element.title = v.transportType === "BODABODA"
+        ? `Bodaboda Rider • ~${v.etaMinutes} min`
+        : `Bajaji Driver • ~${v.etaMinutes} min`;
       const roleLabel =
         v.transportType === "BODABODA"
           ? locale === "sw"
@@ -269,27 +306,44 @@ export function UngujaMap({
             ? "Dereva wa Bajaji"
             : "Bajaji Driver";
 
-      const popup = new maplibregl.Popup({
-        offset: 18,
-        closeButton: false,
-      }).setHTML(
-        `<div style="font-family:system-ui,sans-serif;font-size:12px;line-height:1.35;padding:2px 4px;">
-          <strong style="color:#0f172a;">${roleLabel}</strong><br/>
-          <span style="color:#17645F;font-weight:700;">~${v.etaMinutes} min</span>
-          <span style="color:#64748b;"> • ★ ${Number(v.ratingAvg).toFixed(1)}</span><br/>
-          <span style="color:#475569;font-size:11px;">${v.homeKituo || "Unguja"}</span>
-        </div>`
-      );
+      if (showVehiclePopups) {
+        const popup = new maplibregl.Popup({ offset: 22, closeButton: false }).setHTML(
+          `<div style="font-family:system-ui,sans-serif;font-size:12px;line-height:1.35;padding:2px 4px;">
+            <strong style="color:#0f172a;">${roleLabel}</strong><br/>
+            <span style="color:#17645F;font-weight:700;">~${v.etaMinutes} min</span>
+            ${v.ratingAvg > 0 ? `<span style="color:#64748b;"> • ★ ${Number(v.ratingAvg).toFixed(1)}</span>` : ""}<br/>
+            <span style="color:#475569;font-size:11px;">${v.homeKituo || "Unguja"}</span>
+          </div>`
+        );
+        entry.marker.setPopup(popup);
+      }
 
-      const marker = new maplibregl.Marker({ element: el })
-        .setLngLat([v.lng, v.lat])
-        .setPopup(popup)
-        .addTo(map);
-      vehicleMarkersRef.current.push(marker);
+      const from = entry.marker.getLngLat();
+      const to = { lng: v.lng, lat: v.lat };
+      if (entry.frame != null) cancelAnimationFrame(entry.frame);
+      const distance = Math.hypot(to.lng - from.lng, to.lat - from.lat);
+      if (distance < 0.000002) {
+        entry.marker.setLngLat([to.lng, to.lat]);
+      } else {
+        const start = performance.now();
+        const duration = 900;
+        const animate = (now: number) => {
+          const raw = Math.min(1, (now - start) / duration);
+          const eased = raw * raw * (3 - 2 * raw);
+          entry!.marker.setLngLat([
+            from.lng + (to.lng - from.lng) * eased,
+            from.lat + (to.lat - from.lat) * eased,
+          ]);
+          if (raw < 1) entry!.frame = requestAnimationFrame(animate);
+          else entry!.frame = null;
+        };
+        entry.frame = requestAnimationFrame(animate);
+      }
+      entry.marker.addTo(map);
     }
-  }, [vehicles, locale]);
+  }, [vehicles, locale, showVehiclePopups]);
 
-  // Update Pickup, Stone Town Snapped Gate, Dropoff markers + Route & Walk layers
+  // Keep fixed endpoint pins mounted while the moving vehicle updates.
   React.useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -300,7 +354,7 @@ export function UngujaMap({
     // Show pickup only after the customer has selected a point.
     if (pickup.label.trim()) {
       const pickupEl = buildPinElement(
-        snappedPickup ? "Walk" : "A",
+        snappedPickup ? "Walk" : pickupBadge ?? "A",
         snappedPickup ? "#64748b" : "#17645F",
         "#ffffff",
         pickup.label
@@ -337,55 +391,58 @@ export function UngujaMap({
       );
     }
 
-    if (mapReady) {
-      const routeSource = map.getSource(ROUTE_SOURCE_ID) as
-        | maplibregl.GeoJSONSource
-        | undefined;
-      if (routeSource) {
-        routeSource.setData(
-          routeGeometry && routeGeometry.coordinates.length >= 2
-            ? {
-                type: "FeatureCollection",
-                features: [
-                  {
-                    type: "Feature",
-                    properties: {},
-                    geometry: routeGeometry,
-                  },
-                ],
-              }
-            : { type: "FeatureCollection", features: [] }
-        );
-      }
+  }, [pickup, snappedPickup, dropoff, mapReady, pickupBadge]);
 
-      const walkSource = map.getSource(WALK_SOURCE_ID) as
-        | maplibregl.GeoJSONSource
-        | undefined;
-      if (walkSource) {
-        walkSource.setData(
-          snappedPickup
-            ? {
-                type: "FeatureCollection",
-                features: [
-                  {
-                    type: "Feature",
-                    properties: {},
-                    geometry: {
-                      type: "LineString",
-                      coordinates: [
-                        [pickup.lng, pickup.lat],
-                        [snappedPickup.lng, snappedPickup.lat],
-                      ],
-                    },
-                  },
-                ],
-              }
-            : { type: "FeatureCollection", features: [] }
-        );
-      }
-    }
+  // Update the route layers independently so GPS ticks never unmount either pin.
+  React.useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    const routeSource = map.getSource(ROUTE_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
+    routeSource?.setData(
+      routeGeometry && routeGeometry.coordinates.length >= 2
+        ? {
+            type: "FeatureCollection",
+            features: [{ type: "Feature", properties: {}, geometry: routeGeometry }],
+          }
+        : { type: "FeatureCollection", features: [] }
+    );
+    const walkSource = map.getSource(WALK_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
+    walkSource?.setData(
+      snappedPickup
+        ? {
+            type: "FeatureCollection",
+            features: [{
+              type: "Feature",
+              properties: {},
+              geometry: {
+                type: "LineString",
+                coordinates: [[pickup.lng, pickup.lat], [snappedPickup.lng, snappedPickup.lat]],
+              },
+            }],
+          }
+        : { type: "FeatureCollection", features: [] }
+    );
+  }, [mapReady, pickup, routeGeometry, snappedPickup]);
 
-    // Smoothly frame pickup + dropoff inside Unguja bounds
+  // Keep the trip target and moving vehicle in view while on the live trip map.
+  React.useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    if (!followVehicle || vehicles.length === 0) return;
+    const bounds = new maplibregl.LngLatBounds();
+    bounds.extend([pickup.lng, pickup.lat]);
+    for (const vehicle of vehicles) bounds.extend([vehicle.lng, vehicle.lat]);
+    map.fitBounds(bounds, {
+      padding: { top: 72, bottom: 72, left: 64, right: 64 },
+      maxZoom: 15.5,
+      duration: 650,
+    });
+  }, [followVehicle, mapReady, pickup, vehicles]);
+
+  // Smoothly frame pickup + dropoff inside Unguja bounds for the dispatch view.
+  React.useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady || followVehicle) return;
     const inUnguja =
       pickup.label.trim().length > 0 &&
       pickup.lat <= UNGUJA_GEO.BOUNDS.northEast.lat &&
@@ -426,7 +483,7 @@ export function UngujaMap({
         duration: 500,
       });
     }
-  }, [pickup, snappedPickup, dropoff, routeGeometry, mapReady]);
+  }, [pickup, snappedPickup, dropoff, routeGeometry, mapReady, followVehicle]);
 
   const handleRecenter = () => {
     const map = mapRef.current;
@@ -457,19 +514,19 @@ export function UngujaMap({
       <div ref={containerRef} className="h-full w-full" />
 
       {/* Top-left fleet legend */}
-      <div className="pointer-events-none absolute left-3 top-3 z-10 flex flex-wrap items-center gap-1.5">
+      {showDispatchControls ? <div className="pointer-events-none absolute left-3 top-3 z-10 flex flex-wrap items-center gap-1.5">
         <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FAF7F2]/95 px-2.5 py-1 text-[11px] font-bold text-[#122927] shadow-sm ring-1 ring-slate-200/80">
           <span className="h-2.5 w-2.5 rounded-full bg-[#17645F]" />
-          Bodaboda (B)
+          🏍️ Bodaboda Rider
         </span>
         <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FAF7F2]/95 px-2.5 py-1 text-[11px] font-bold text-[#122927] shadow-sm ring-1 ring-slate-200/80">
           <span className="h-2.5 w-2.5 rounded-full bg-[#B86B2B]" />
-          Bajaji (3W)
+          🛺 Bajaji Driver
         </span>
-      </div>
+      </div> : null}
 
       {/* Top-right pin mode hint + Stone Town recenter */}
-      <div className="absolute right-3 top-3 z-10 flex items-center gap-1.5">
+      {showDispatchControls ? <div className="absolute right-3 top-3 z-10 flex items-center gap-1.5">
         <span className="pointer-events-none rounded-full bg-[#17645F]/90 px-3 py-1 text-[11px] font-semibold text-[#F3EEE8] shadow-sm backdrop-blur">
           {pinMode === "pickup"
             ? locale === "sw"
@@ -487,7 +544,7 @@ export function UngujaMap({
         >
           <Crosshair className="h-3.5 w-3.5" />
         </button>
-      </div>
+      </div> : null}
     </div>
   );
 }

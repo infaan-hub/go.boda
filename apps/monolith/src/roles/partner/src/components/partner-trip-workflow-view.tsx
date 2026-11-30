@@ -4,6 +4,8 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Bike, CarFront, CheckCircle2, Clock3, Loader2, MapPin, Navigation, Route, Wallet } from "lucide-react";
 import { formatTzs } from "@goboda/shared-types";
+import { UngujaMap } from "@/components/unguja-map";
+import type { MapVehicle, RouteGeoJson } from "@/components/unguja-map";
 import { PartnerPortalShell } from "./partner-portal-shell";
 import { usePartnerRealtime } from "./partner-realtime-provider";
 
@@ -29,17 +31,6 @@ function distanceKm(a: Point, b: Point) {
   return 6371 * 2 * Math.atan2(Math.sqrt(arc), Math.sqrt(1 - arc));
 }
 
-function mapUrl(current: Point | null, target: Point) {
-  if (!current) return `https://www.openstreetmap.org/export/embed.html?bbox=${target.lng - 0.04}%2C${target.lat - 0.04}%2C${target.lng + 0.04}%2C${target.lat + 0.04}&layer=mapnik&marker=${target.lat}%2C${target.lng}`;
-  const lngPad = Math.max(0.009, Math.abs(current.lng - target.lng) * 0.35);
-  const latPad = Math.max(0.009, Math.abs(current.lat - target.lat) * 0.35);
-  const west = Math.min(current.lng, target.lng) - lngPad;
-  const east = Math.max(current.lng, target.lng) + lngPad;
-  const south = Math.min(current.lat, target.lat) - latPad;
-  const north = Math.max(current.lat, target.lat) + latPad;
-  return `https://www.openstreetmap.org/export/embed.html?bbox=${west}%2C${south}%2C${east}%2C${north}&layer=mapnik&marker=${current.lat}%2C${current.lng}`;
-}
-
 export function PartnerTripWorkflowView({ locale, stage }: { locale: "sw" | "en"; stage: Stage }) {
   const sw = locale === "sw";
   const router = useRouter();
@@ -49,6 +40,8 @@ export function PartnerTripWorkflowView({ locale, stage }: { locale: "sw" | "en"
   const [gpsError, setGpsError] = React.useState("");
   const [current, setCurrent] = React.useState<Point | null>(null);
   const [gpsSpeedKmh, setGpsSpeedKmh] = React.useState<number | null>(null);
+  const [gpsHeading, setGpsHeading] = React.useState(0);
+  const [gpsUpdatedAt, setGpsUpdatedAt] = React.useState(0);
   const [showLiveLocation, setShowLiveLocation] = React.useState(false);
   const [apiPendingOffers, setApiPendingOffers] = React.useState<PendingOffer[] | null>(null);
   const nightMode = false;
@@ -56,18 +49,61 @@ export function PartnerTripWorkflowView({ locale, stage }: { locale: "sw" | "en"
   const pendingOffers = apiPendingOffers ?? snapshot?.pendingOffers ?? [];
   const activeTripId = activeTrip?.id ?? null;
   const isBodaboda = snapshot?.transportType === "BODABODA";
-  const currentFromServer = snapshot?.profile?.lat != null && snapshot.profile.lng != null
-    ? { lat: snapshot.profile.lat, lng: snapshot.profile.lng }
-    : null;
-  const here = current ?? currentFromServer;
-  const target = stage === "pickup" || stage === "destination"
-    ? activeTrip ? { lat: activeTrip.dropoffLat, lng: activeTrip.dropoffLng } : null
-    : activeTrip ? { lat: activeTrip.pickupEffectiveLat, lng: activeTrip.pickupEffectiveLng } : null;
+  const serverLocationIsFresh = Boolean(
+    snapshot?.profile?.lastSeenAt &&
+    Date.now() - new Date(snapshot.profile.lastSeenAt).getTime() < 30_000
+  );
+  const currentFromServer = React.useMemo(() =>
+    serverLocationIsFresh && snapshot?.profile?.lat != null && snapshot.profile.lng != null
+      ? { lat: snapshot.profile.lat, lng: snapshot.profile.lng }
+      : null,
+  [serverLocationIsFresh, snapshot?.profile?.lat, snapshot?.profile?.lng]);
+  const currentLocationIsFresh = current != null && Date.now() - gpsUpdatedAt < 20_000;
+  const here = currentLocationIsFresh ? current : currentFromServer;
+  const target = React.useMemo(() => {
+    if (!activeTrip) return null;
+    return stage === "pickup" || stage === "destination"
+      ? { lat: activeTrip.dropoffLat, lng: activeTrip.dropoffLng }
+      : { lat: activeTrip.pickupEffectiveLat, lng: activeTrip.pickupEffectiveLng };
+  }, [stage, activeTrip?.dropoffLat, activeTrip?.dropoffLng, activeTrip?.pickupEffectiveLat, activeTrip?.pickupEffectiveLng]);
   const liveDistanceKm = here && target ? distanceKm(here, target) : null;
-  const effectiveSpeedKmh = gpsSpeedKmh != null && gpsSpeedKmh >= 3 ? gpsSpeedKmh : 22;
+  const currentSpeedKmh = currentLocationIsFresh
+    ? gpsSpeedKmh
+    : serverLocationIsFresh
+      ? snapshot?.profile?.speedKmh ?? null
+      : null;
+  const effectiveSpeedKmh = currentSpeedKmh != null && currentSpeedKmh >= 3 ? currentSpeedKmh : 22;
   const liveEtaMinutes = liveDistanceKm === null
     ? null
     : Math.max(1, Math.ceil((liveDistanceKm / effectiveSpeedKmh) * 60));
+  const mapVehicles = React.useMemo<MapVehicle[]>(() => {
+    if (!here || !activeTrip) return [];
+    return [{
+      operatorId: snapshot?.operatorId ?? "current-partner",
+      transportType: activeTrip.transportType,
+      operatorTitle: activeTrip.transportType === "BODABODA" ? "RIDER" : "DRIVER",
+      homeKituo: snapshot?.profile?.homeKituo ?? "Unguja",
+      lat: here.lat,
+      lng: here.lng,
+      heading: currentLocationIsFresh ? gpsHeading : snapshot?.profile?.heading ?? 0,
+      ratingAvg: 0,
+      distanceMeters: liveDistanceKm == null ? 0 : Math.round(liveDistanceKm * 1000),
+      etaMinutes: liveEtaMinutes ?? 1,
+    }];
+  }, [activeTrip != null, activeTrip?.transportType, currentLocationIsFresh, gpsHeading, here, liveDistanceKm, liveEtaMinutes, snapshot?.operatorId, snapshot?.profile?.heading, snapshot?.profile?.homeKituo]);
+  const liveMapTarget = React.useMemo(() => activeTrip && target
+    ? {
+        lat: target.lat,
+        lng: target.lng,
+        label: stage === "confirm" ? activeTrip.pickupLabel : activeTrip.dropoffLabel,
+      }
+    : null,
+  [activeTrip != null, activeTrip?.pickupLabel, activeTrip?.dropoffLabel, stage, target?.lat, target?.lng]);
+  const liveRouteGeometry = React.useMemo<RouteGeoJson | null>(() =>
+    here && target
+      ? { type: "LineString", coordinates: [[here.lng, here.lat], [target.lng, target.lat]] }
+      : null,
+  [here, target?.lat, target?.lng]);
 
   const refreshPendingOffers = React.useCallback(async () => {
     try {
@@ -141,10 +177,14 @@ export function PartnerTripWorkflowView({ locale, stage }: { locale: "sw" | "en"
       return;
     }
     let lastSent = 0;
+    let latestFixAt = 0;
     const watch = navigator.geolocation.watchPosition((position) => {
       const point = { lat: position.coords.latitude, lng: position.coords.longitude };
+      latestFixAt = Date.now();
       setCurrent(point);
+      setGpsUpdatedAt(latestFixAt);
       setGpsSpeedKmh(position.coords.speed == null ? null : position.coords.speed * 3.6);
+      if (position.coords.heading != null) setGpsHeading(position.coords.heading);
       setGpsError("");
       if (Date.now() - lastSent < 5000) return;
       lastSent = Date.now();
@@ -157,8 +197,22 @@ export function PartnerTripWorkflowView({ locale, stage }: { locale: "sw" | "en"
           speedKmh: Math.max(0, (position.coords.speed ?? 0) * 3.6),
         }),
       }).catch(() => null);
-    }, () => setGpsError(sw ? "Washa ruhusa ya GPS ili kufuatilia safari moja kwa moja." : "Allow GPS access to update the live route."), { enableHighAccuracy: true, maximumAge: 3000, timeout: 12000 });
-    return () => navigator.geolocation.clearWatch(watch);
+    }, () => {
+      setCurrent(null);
+      setGpsSpeedKmh(null);
+      setGpsError(sw ? "Washa ruhusa ya GPS ili kufuatilia safari moja kwa moja." : "Allow GPS access to update the live route.");
+    }, { enableHighAccuracy: true, maximumAge: 3000, timeout: 12000 });
+    const freshnessTimer = window.setInterval(() => {
+      if (latestFixAt > 0 && Date.now() - latestFixAt > 20_000) {
+        setCurrent(null);
+        setGpsSpeedKmh(null);
+        setGpsError(sw ? "GPS haijasasishwa. Inasubiri eneo jipya..." : "GPS is stale. Waiting for a fresh location fix...");
+      }
+    }, 5000);
+    return () => {
+      navigator.geolocation.clearWatch(watch);
+      window.clearInterval(freshnessTimer);
+    };
   }, [activeTripId, stage, sw]);
 
   async function act(action: string, values: Record<string, unknown> = {}) {
@@ -273,10 +327,22 @@ export function PartnerTripWorkflowView({ locale, stage }: { locale: "sw" | "en"
         }} className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-[#17645F]/20 bg-white px-4 py-3 text-sm font-bold text-[#17645F]">
           <MapPin className="h-4 w-4" />{showLiveLocation ? (sw ? "Ficha eneo la moja kwa moja" : "Hide live location") : (sw ? "Tazama eneo la moja kwa moja" : "View live location")}
         </button>
-        {showLiveLocation && target ? <section id="partner-live-route-map" className="overflow-hidden rounded-3xl border border-[#17645F]/15 bg-white shadow-sm">
+        {showLiveLocation && target && liveMapTarget ? <section id="partner-live-route-map" className="overflow-hidden rounded-3xl border border-[#17645F]/15 bg-white shadow-sm">
           <div className="flex items-center justify-between gap-2 p-4"><div><p className="text-[10px] font-bold uppercase tracking-widest text-[#17645F]">{sw ? "RAMANI YA ENEO LA MOJA KWA MOJA" : "LIVE ROUTE MAP"}</p><p className="mt-1 text-sm font-bold">{stage === "confirm" ? activeTrip.pickupLabel : activeTrip.dropoffLabel}</p></div><MapPin className="h-5 w-5 text-[#B86B2B]" /></div>
-          <iframe key={`${here?.lat.toFixed(4)}-${here?.lng.toFixed(4)}-${target.lat}-${target.lng}`} title={sw ? "Ramani ya safari ya moja kwa moja" : "Live trip route map"} src={mapUrl(here, target)} className="h-72 w-full border-0" loading="lazy" referrerPolicy="no-referrer" />
-          <div className="flex flex-wrap items-center justify-between gap-2 p-4 text-xs"><span>{here ? (sw ? "Eneo lako la sasa linafuatiliwa" : "Your current location is being tracked") : (sw ? "Inasubiri eneo la GPS…" : "Waiting for GPS location…")}</span>{gpsError && <span className="text-amber-800">{gpsError}</span>}<a target="_blank" rel="noreferrer" className="font-bold text-[#17645F] underline" href={`https://www.google.com/maps/dir/?api=1&origin=${here ? `${here.lat},${here.lng}` : ""}&destination=${target.lat},${target.lng}`}>{sw ? "Fungua maelekezo" : "Open directions"}</a></div>
+          <UngujaMap
+            locale={locale}
+            vehicles={mapVehicles}
+            pickup={liveMapTarget}
+            snappedPickup={null}
+            dropoff={null}
+            routeGeometry={liveRouteGeometry}
+            pinMode="pickup"
+            followVehicle
+            showDispatchControls={false}
+            showVehiclePopups={false}
+            pickupBadge={stage === "confirm" ? "P" : "D"}
+          />
+          <div className="flex flex-wrap items-center justify-between gap-2 p-4 text-xs"><span>{here ? (sw ? `${isBodaboda ? "🏍️" : "🛺"} GPS ikifuatiliwa moja kwa moja` : `${isBodaboda ? "🏍️" : "🛺"} Live vehicle GPS; marker follows each position update`) : (sw ? "Inasubiri eneo la GPS…" : "Waiting for a fresh GPS fix…")}</span>{gpsError && <span className="text-amber-800">{gpsError}</span>}</div>
         </section> : null}
         {activeTrip.stops.length > 0 ? <StopItinerary stops={activeTrip.stops} locale={locale} /> : null}
         {stage === "confirm" ? <ActionButton busy={busy} icon={<Navigation className="h-4 w-4" />} onClick={() => void pickup()} label={activeTrip.status === "ARRIVED_AT_PICKUP" ? (sw ? "Anza safari" : "Start trip") : (sw ? "Nimefika pickup • Anza safari" : "At pickup • Start trip")} />

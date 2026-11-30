@@ -159,6 +159,8 @@ export interface PartnerRealtimeSnapshot {
     isOnline: boolean;
     lat: number | null;
     lng: number | null;
+    heading: number;
+    speedKmh: number;
     lastSeenAt: string | null;
     rejectionReason: string | null;
   } | null;
@@ -201,6 +203,8 @@ interface ProfileRow {
   isOnline: boolean;
   lat: number | null;
   lng: number | null;
+  heading: number;
+  speedKmh: number;
   lastSeenAt: string | null;
   rejectionReason: string | null;
 }
@@ -343,6 +347,8 @@ export async function buildPartnerRealtimeSnapshot(
            rejection_reason AS "rejectionReason",
            pos.lat,
            pos.lng,
+           COALESCE(pos.heading, 0)::float8 AS heading,
+           COALESCE(pos.speed_kmh, 0)::float8 AS "speedKmh",
            pos.last_seen_at AS "lastSeenAt"
     FROM operator.profiles op
     LEFT JOIN location.operator_positions pos ON pos.operator_id = op.user_id
@@ -356,6 +362,8 @@ export async function buildPartnerRealtimeSnapshot(
         ...profileRow,
         lat: profileRow.lat === null ? null : Number(profileRow.lat),
         lng: profileRow.lng === null ? null : Number(profileRow.lng),
+        heading: Number(profileRow.heading || 0),
+        speedKmh: Number(profileRow.speedKmh || 0),
       }
     : null;
   const assignedTransportType: "BODABODA" | "BAJAJI" =
