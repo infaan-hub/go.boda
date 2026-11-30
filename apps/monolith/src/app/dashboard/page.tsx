@@ -29,6 +29,6 @@ export default async function CustomerDashboardPage({
         : "en";
 
   return (
-    <CustomerHomeView locale={locale} customerName={customer.name} />
+    <CustomerHomeView locale={locale} customerName={customer.name} isAuthenticated />
   );
 }

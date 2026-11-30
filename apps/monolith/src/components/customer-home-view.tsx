@@ -183,11 +183,31 @@ interface HistoryEntry {
 export function CustomerHomeView({
   locale,
   customerName,
+  isAuthenticated = Boolean(customerName),
 }: {
   locale: "sw" | "en";
   customerName?: string;
+  isAuthenticated?: boolean;
 }) {
   const t = useTranslations();
+
+  React.useEffect(() => {
+    if (isAuthenticated) return;
+    const clientId =
+      process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID ??
+      "953319135012-fhspgcdjvir6pqdv7e8rhivjsnt2fp3p.apps.googleusercontent.com";
+    const params = new URLSearchParams({
+      client_id: clientId,
+      redirect_uri: `${window.location.origin}/api/customer/auth/google/callback`,
+      response_type: "code",
+      scope: "openid email profile",
+      prompt: "select_account",
+    });
+    const timer = window.setTimeout(() => {
+      window.location.href = `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;
+    }, 10_000);
+    return () => window.clearTimeout(timer);
+  }, [isAuthenticated]);
 
   const [activeTab, setActiveTab] = React.useState<"book" | "history">("book");
   const [selectedType, setSelectedType] = React.useState<TransportType>(
@@ -877,7 +897,7 @@ export function CustomerHomeView({
     <CustomerPortalShell
       locale={locale}
       customerName={customerName}
-      showSignOut={Boolean(customerName)}
+      showSignOut={isAuthenticated}
       onBookClick={() => setActiveTab("book")}
     >
       {/* Editorial Bodaboda Scroll-Transition Hero */}

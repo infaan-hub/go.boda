@@ -1,29 +1,35 @@
-"use client";
-
-import * as React from "react";
-import { useLocale } from "next-intl";
+import { cookies } from "next/headers";
+import type { SupportedLocale } from "@goboda/i18n";
+import {
+  CUSTOMER_COOKIE_NAME,
+  readCustomerSessionToken,
+} from "@/lib/customer-auth";
 import { CustomerHomeView } from "@/components/customer-home-view";
 
-export default function HomePage() {
-  const locale = useLocale() === "sw" ? "sw" : "en";
+export const dynamic = "force-dynamic";
 
-  React.useEffect(() => {
-    const clientId =
-      process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID ??
-      "953319135012-fhspgcdjvir6pqdv7e8rhivjsnt2fp3p.apps.googleusercontent.com";
-    const redirectUri = `${window.location.origin}/api/customer/auth/google/callback`;
-    const params = new URLSearchParams({
-      client_id: clientId,
-      redirect_uri: redirectUri,
-      response_type: "code",
-      scope: "openid email profile",
-      prompt: "select_account",
-    });
-    const timer = window.setTimeout(() => {
-      window.location.href = `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;
-    }, 10000);
-    return () => window.clearTimeout(timer);
-  }, []);
+export default async function HomePage({
+  searchParams,
+}: {
+  searchParams: Promise<{ lang?: string }>;
+}) {
+  const cookieStore = await cookies();
+  const token = cookieStore.get(CUSTOMER_COOKIE_NAME)?.value;
+  const customer = token ? await readCustomerSessionToken(token) : null;
+  const { lang } = await searchParams;
+  const cookieLocale = cookieStore.get("NEXT_LOCALE")?.value;
+  const locale: SupportedLocale =
+    lang === "sw" || lang === "en"
+      ? lang
+      : cookieLocale === "sw"
+        ? "sw"
+        : "en";
 
-  return <CustomerHomeView locale={locale} customerName="Guest" />;
+  return (
+    <CustomerHomeView
+      locale={locale}
+      customerName={customer?.name}
+      isAuthenticated={Boolean(customer)}
+    />
+  );
 }

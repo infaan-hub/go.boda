@@ -52,7 +52,7 @@ export function CustomerPortalShell({
   const handleSignOut = async () => {
     setSidebarOpen(false);
     await fetch("/api/customer/auth/logout", { method: "POST" }).catch(() => null);
-    router.replace("/login");
+    router.replace("/");
     router.refresh();
   };
 
