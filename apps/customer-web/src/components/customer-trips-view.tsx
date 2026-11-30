@@ -479,71 +479,7 @@ export function CustomerTripsView({
           </section>
         )}
 
-        {/* Customer's Lost-Item & Support Tickets (Synced with /admin/support/inbox) */}
-        <section className="space-y-3 pt-2">
-          <div className="flex items-center justify-between">
-            <h2 className="font-display text-2xl uppercase tracking-wide text-[#17645F]">
-              {sw
-                ? "Ripoti za Vitu Vilivyopotea"
-                : "Lost-Item & Support Tickets"}
-            </h2>
-            <Badge tone="teal">{tickets.length}</Badge>
-          </div>
-
-          {tickets.length === 0 ? (
-            <Card className="p-4 text-xs text-[#17645F]/75">
-              {sw
-                ? "Huna ripoti ya kitu kilichopotea kwa sasa. Ukisahau chochote kwenye Bodaboda au Bajaji, tumia kitufe cha 'Ripoti Kitu Kilichopotea' hapo juu."
-                : "No open lost-item or support tickets. If you left an item on a Bodaboda or Bajaji, use 'Report Lost Item' above."}
-            </Card>
-          ) : (
-            <div className="space-y-2.5">
-              {tickets.map((tk) => (
-                <Card key={tk.id} className="space-y-2 p-4">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <Badge
-                        tone={
-                          tk.status === "RESOLVED"
-                            ? "emerald"
-                            : tk.status === "IN_REVIEW"
-                              ? "amber"
-                              : "rose"
-                        }
-                      >
-                        {tk.status}
-                      </Badge>
-                      <span className="text-xs font-bold text-[#17645F]">
-                        {tk.category}
-                        {tk.tripCode ? ` • ${tk.tripCode}` : ""}
-                      </span>
-                    </div>
-                    <span className="text-[11px] text-[#17645F]/60">
-                      {new Date(tk.createdAt).toLocaleDateString()}
-                    </span>
-                  </div>
-                  <p className="text-sm font-bold text-[#122927]">
-                    {tk.subject}
-                  </p>
-                  <p className="text-xs text-[#122927]/80">{tk.description}</p>
-                  {(tk.opsReplySw || tk.opsReplyEn) && (
-                    <div className="rounded-2xl border border-[#17645F]/20 bg-[#17645F]/10 p-3 text-xs text-[#122927]">
-                      <p className="font-bold text-[#17645F]">
-                        {sw ? "Jibu la Go.boda Ops Desk:" : "Go.boda Ops Desk Reply:"}
-                      </p>
-                      <p className="mt-1">
-                        {sw
-                          ? tk.opsReplySw || tk.opsReplyEn
-                          : tk.opsReplyEn || tk.opsReplySw}
-                      </p>
-                    </div>
-                  )}
-                </Card>
-              ))}
-            </div>
-          )}
-        </section>
-      </main>
+              </main>
 
       {/* Bilingual SW/EN Digital TZS Receipt Modal */}
       {receiptTrip && (
