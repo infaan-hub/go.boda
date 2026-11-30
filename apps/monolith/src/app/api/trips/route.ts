@@ -302,8 +302,13 @@ export async function POST(request: Request) {
     // Road-following distance (OSRM main/minor roads) per candidate — no straight-line measurement.
 
     const candidateOperators = (await sql`
-      SELECT p.operator_id, p.transport_type, p.operator_title, p.rating_avg,
-             p.last_seen_at, p.lat, p.lng
+      SELECT p.operator_id AS "operatorId",
+             p.transport_type AS "transportType",
+             p.operator_title AS "operatorTitle",
+             p.rating_avg AS "ratingAvg",
+             p.last_seen_at AS "lastSeenAt",
+             p.lat,
+             p.lng
       FROM location.operator_positions p
       WHERE p.transport_type = ${d.transportType}
         AND p.is_online = TRUE
