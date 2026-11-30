@@ -49,6 +49,7 @@ interface UngujaMapProps {
   showDispatchControls?: boolean;
   showVehiclePopups?: boolean;
   pickupBadge?: string;
+  pinStyle?: "letters" | "icons";
 }
 
 const DEFAULT_MAP_STYLE =
@@ -125,17 +126,92 @@ function buildVehicleElement(v: MapVehicle): HTMLDivElement {
     justify-content: center;
     cursor: pointer;
   `;
-  const icon = document.createElement("span");
-  icon.className = "goboda-moving-vehicle-icon";
-  icon.textContent = isBodaboda ? "🏍️" : "🛺";
-  icon.setAttribute("aria-hidden", "true");
-  icon.style.cssText = `display:block;font-size:22px;line-height:1;transform:rotate(${v.heading || 0}deg);transition:transform 250ms linear;`;
-  el.appendChild(icon);
+  const iconWrap = document.createElement("span");
+  iconWrap.className = "goboda-moving-vehicle-icon";
+  iconWrap.setAttribute("aria-hidden", "true");
+  iconWrap.style.cssText = `display:block;line-height:1;transform:rotate(${v.heading || 0}deg);transition:transform 250ms linear;`;
+
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("width", "22");
+  svg.setAttribute("height", "22");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "#ffffff");
+  svg.setAttribute("stroke-width", "2");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+
+  if (isBodaboda) {
+    const c1 = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    c1.setAttribute("cx", "18.5"); c1.setAttribute("cy", "17.5"); c1.setAttribute("r", "3.5");
+    const c2 = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    c2.setAttribute("cx", "5.5"); c2.setAttribute("cy", "17.5"); c2.setAttribute("r", "3.5");
+    const c3 = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    c3.setAttribute("cx", "15"); c3.setAttribute("cy", "5"); c3.setAttribute("r", "1");
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("d", "M12 17.5V14l-3-3 4-3 2 3h2");
+    svg.appendChild(c1); svg.appendChild(c2); svg.appendChild(c3); svg.appendChild(path);
+  } else {
+    const p1 = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    p1.setAttribute("d", "m21 8-2 2-1.5-3.7A2 2 0 0 0 15.646 5H8.4a2 2 0 0 0-1.903 1.257L5 10 3 8");
+    const p2 = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    p2.setAttribute("d", "M7 14h.01");
+    const p3 = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    p3.setAttribute("d", "M17 14h.01");
+    const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+    rect.setAttribute("width", "18"); rect.setAttribute("height", "8"); rect.setAttribute("x", "3"); rect.setAttribute("y", "10"); rect.setAttribute("rx", "2");
+    const p4 = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    p4.setAttribute("d", "M5 18v2");
+    const p5 = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    p5.setAttribute("d", "M19 18v2");
+    svg.appendChild(p1); svg.appendChild(p2); svg.appendChild(p3); svg.appendChild(rect); svg.appendChild(p4); svg.appendChild(p5);
+  }
+
+  iconWrap.appendChild(svg);
+  el.appendChild(iconWrap);
   el.setAttribute("aria-label", isBodaboda ? "Moving Bodaboda Rider" : "Moving Bajaji Driver");
   el.title = isBodaboda
     ? `Bodaboda Rider • ~${v.etaMinutes} min`
     : `Bajaji Driver • ~${v.etaMinutes} min`;
   return el;
+}
+
+
+function buildIconPinElement(
+  svgInner: string,
+  bgHex: string,
+  title: string
+): HTMLDivElement {
+  const wrap = document.createElement("div");
+  wrap.title = title;
+  wrap.style.cssText = "display:flex;flex-direction:column;align-items:center;cursor:pointer;";
+
+  const circle = document.createElement("div");
+  circle.style.cssText = `
+    width: 34px;
+    height: 34px;
+    border-radius: 9999px;
+    background: ${bgHex};
+    color: #ffffff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 2.5px solid #ffffff;
+    box-shadow: 0 3px 10px rgba(15,23,42,0.32);
+  `;
+  circle.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${svgInner}</svg>`;
+
+  const stem = document.createElement("div");
+  stem.style.cssText = `
+    width: 3px;
+    height: 8px;
+    background: ${bgHex};
+    border-radius: 0 0 3px 3px;
+  `;
+
+  wrap.appendChild(circle);
+  wrap.appendChild(stem);
+  return wrap;
 }
 
 export function UngujaMap({
@@ -151,6 +227,7 @@ export function UngujaMap({
   showDispatchControls = true,
   showVehiclePopups = true,
   pickupBadge,
+  pinStyle = "letters",
 }: UngujaMapProps) {
   const containerRef = React.useRef<HTMLDivElement | null>(null);
   const mapRef = React.useRef<maplibregl.Map | null>(null);
@@ -353,12 +430,19 @@ export function UngujaMap({
 
     // Show pickup only after the customer has selected a point.
     if (pickup.label.trim()) {
-      const pickupEl = buildPinElement(
-        snappedPickup ? "Walk" : pickupBadge ?? "A",
-        snappedPickup ? "#64748b" : "#17645F",
-        "#ffffff",
-        pickup.label
-      );
+      const pickupEl =
+        pinStyle === "icons" && !snappedPickup
+          ? buildIconPinElement(
+              '<path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0"/><circle cx="12" cy="10" r="3"/>',
+              "#17645F",
+              pickup.label
+            )
+          : buildPinElement(
+              snappedPickup ? "Walk" : pickupBadge ?? "A",
+              snappedPickup ? "#64748b" : "#17645F",
+              "#ffffff",
+              pickup.label
+            );
       pointMarkersRef.current.push(
         new maplibregl.Marker({ element: pickupEl, anchor: "bottom" })
           .setLngLat([pickup.lng, pickup.lat])
@@ -383,7 +467,14 @@ export function UngujaMap({
 
     // Dropoff marker
     if (dropoff) {
-      const dropoffEl = buildPinElement("B", "#d97706", "#ffffff", dropoff.label);
+      const dropoffEl =
+        pinStyle === "icons"
+          ? buildIconPinElement(
+              '<path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" x2="4" y1="22" y2="15"/>',
+              "#d97706",
+              dropoff.label
+            )
+          : buildPinElement("B", "#d97706", "#ffffff", dropoff.label);
       pointMarkersRef.current.push(
         new maplibregl.Marker({ element: dropoffEl, anchor: "bottom" })
           .setLngLat([dropoff.lng, dropoff.lat])
@@ -391,7 +482,7 @@ export function UngujaMap({
       );
     }
 
-  }, [pickup, snappedPickup, dropoff, mapReady, pickupBadge]);
+  }, [pickup, snappedPickup, dropoff, mapReady, pickupBadge, pinStyle]);
 
   // Update the route layers independently so GPS ticks never unmount either pin.
   React.useEffect(() => {

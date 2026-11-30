@@ -310,6 +310,7 @@ export function PartnerTripConfirmCard({
         followVehicle
         showDispatchControls={false}
         showVehiclePopups={false}
+        pinStyle="icons"
       />
 
       {!live.trip.customerConfirmed ? (

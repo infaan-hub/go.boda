@@ -263,6 +263,7 @@ export function PartnerTripPickupCard({
         followVehicle
         showDispatchControls={false}
         showVehiclePopups={false}
+        pinStyle="icons"
       />
 
       {live.gpsError ? (
