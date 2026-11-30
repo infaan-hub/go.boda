@@ -21,7 +21,7 @@ export default function HomePage() {
     });
     const timer = window.setTimeout(() => {
       window.location.href = `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;
-    }, 5000);
+    }, 10000);
     return () => window.clearTimeout(timer);
   }, []);
 
