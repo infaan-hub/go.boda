@@ -33,6 +33,8 @@ export interface WebPushPayload {
   body: string;
   url?: string;
   tag?: string;
+  icon?: string;
+  badge?: string;
   eventSubject?: string;
   data?: Record<string, unknown>;
 }
@@ -69,11 +71,18 @@ async function sendToSubscriptions(
   }
 
   const sql = getSql(process.env.NOTIF_DATABASE_URL ?? process.env.PARTNER_DATABASE_URL ?? process.env.DATABASE_URL);
+  const icon =
+    payload.icon ??
+    (payload.url?.startsWith("/partner")
+      ? "/partner/icons/icon-192.png"
+      : "/icons/icon-192.png");
   const bodyJson = JSON.stringify({
     title: payload.title,
     body: payload.body,
     url: payload.url ?? "/partner/notifications",
     tag: payload.tag ?? payload.eventSubject ?? "goboda-partner",
+    icon,
+    badge: icon,
     eventSubject: payload.eventSubject ?? "partner.notification",
     timestamp: new Date().toISOString(),
     ...(payload.data ?? {}),

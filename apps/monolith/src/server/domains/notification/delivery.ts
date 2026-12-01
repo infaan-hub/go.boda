@@ -194,6 +194,11 @@ export async function deliverNotification(
         typeof input.payload?.url === "string"
           ? input.payload.url
           : "/notification",
+      icon:
+        typeof input.payload?.icon === "string"
+          ? input.payload.icon
+          : "/icons/icon-192.png",
+      badge: "/icons/icon-192.png",
       eventSubject: input.eventSubject,
       data: input.payload,
     });

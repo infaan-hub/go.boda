@@ -1,6 +1,6 @@
 const CACHE_NAME = "goboda-partner-v3";
 const OFFLINE_URL = "/partner/offline";
-const PRECACHE_URLS = [OFFLINE_URL, "/partner/manifest.webmanifest", "/partner/icons/icon.svg"];
+const PRECACHE_URLS = [OFFLINE_URL, "/partner/manifest.webmanifest", "/partner/icons/icon-192.png"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -72,8 +72,8 @@ self.addEventListener("push", (event) => {
     Promise.all([
       self.registration.showNotification(title, {
         body,
-        icon: "/partner/icons/icon.svg",
-        badge: "/partner/icons/icon.svg",
+        icon: "/partner/icons/icon-192.png",
+        badge: "/partner/icons/icon-192.png",
         tag,
         renotify: true,
         vibrate: [220, 100, 220, 100, 320],
