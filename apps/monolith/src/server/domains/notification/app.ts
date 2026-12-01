@@ -8,6 +8,7 @@ import { z } from "zod";
 import { checkDatabaseHealth, getSql } from "@goboda/db";
 import { createLogger, REQUEST_ID_HEADER } from "@goboda/logger";
 import { UserRole } from "@goboda/shared-types";
+import { deliverNotification } from "./delivery";
 
 export const SERVICE_NAME = "notification-service";
 export const SERVICE_VERSION = "0.1.0";
@@ -115,16 +116,25 @@ const pushSubSchema = z.object({
   userAgent: z.string().max(300).default(""),
 });
 
-const internalSendSchema = z.object({
-  userId: z.string().uuid().optional(),
-  phone: z.string().trim().min(9).max(20).optional(),
-  channel: z.enum(["WEB_PUSH", "WHATSAPP", "SMS"]),
-  eventSubject: z.string().trim().min(2).max(80),
-  locale: z.enum(["sw", "en"]).default("sw"),
-  title: z.string().trim().min(1).max(140),
-  body: z.string().trim().min(1).max(500),
-  payload: z.record(z.unknown()).default({}),
-});
+const internalSendSchema = z
+  .object({
+    userId: z.string().uuid().optional(),
+    phone: z.string().trim().min(9).max(20).optional(),
+    channel: z.enum(["WEB_PUSH", "WHATSAPP", "SMS"]),
+    eventSubject: z.string().trim().min(2).max(80),
+    locale: z.enum(["sw", "en"]).default("sw"),
+    title: z.string().trim().min(1).max(140),
+    body: z.string().trim().min(1).max(500),
+    payload: z.record(z.unknown()).default({}),
+  })
+  .refine((value) => value.channel !== "WEB_PUSH" || Boolean(value.userId), {
+    message: "userId is required for WEB_PUSH",
+    path: ["userId"],
+  })
+  .refine((value) => value.channel === "WEB_PUSH" || Boolean(value.phone), {
+    message: "phone is required for WHATSAPP and SMS",
+    path: ["phone"],
+  });
 
 const chatPostSchema = z
   .object({
@@ -274,97 +284,25 @@ app.post("/api/v1/notifications/internal/send", async (request, reply) => {
   }
 
   const d = parsed.data;
-  const sql = getSql(process.env.NOTIF_DATABASE_URL ?? process.env.DATABASE_URL);
+  const result = await deliverNotification({
+    userId: d.userId,
+    phone: d.phone,
+    channel: d.channel,
+    eventSubject: d.eventSubject,
+    locale: d.locale,
+    title: d.title,
+    body: d.body,
+    payload: d.payload,
+  });
 
-  let status: "SENT" | "SIMULATED" | "FAILED" = "SIMULATED";
-  let providerRef = `sim-${randomUUID().slice(0, 8)}`;
-  let matchedSubscriptions = 0;
-
-  if (d.channel === "WEB_PUSH" && d.userId) {
-    const subs = await sql`
-      SELECT id, endpoint FROM notif.push_subscriptions
-      WHERE user_id = ${d.userId}::uuid AND active = TRUE
-    `;
-    matchedSubscriptions = subs.length;
-    providerRef = `webpush-subs-${matchedSubscriptions}`;
-  } else if (
-    d.channel === "WHATSAPP" &&
-    d.phone &&
-    process.env.WHATSAPP_ACCESS_TOKEN &&
-    process.env.WHATSAPP_PHONE_NUMBER_ID
-  ) {
-    try {
-      const res = await fetch(
-        `https://graph.facebook.com/v21.0/${process.env.WHATSAPP_PHONE_NUMBER_ID}/messages`,
-        {
-          method: "POST",
-          headers: {
-            authorization: `Bearer ${process.env.WHATSAPP_ACCESS_TOKEN}`,
-            "content-type": "application/json",
-          },
-          body: JSON.stringify({
-            messaging_product: "whatsapp",
-            to: d.phone.replace(/^\+/, ""),
-            type: "text",
-            text: { body: `${d.title}\n${d.body}` },
-          }),
-          signal: AbortSignal.timeout(4000),
-        }
-      );
-      status = res.ok ? "SENT" : "FAILED";
-      providerRef = `wa-http-${res.status}`;
-    } catch {
-      status = "FAILED";
-      providerRef = "wa-timeout";
-    }
-  } else if (
-    d.channel === "SMS" &&
-    d.phone &&
-    process.env.AFRICASTALKING_API_KEY &&
-    process.env.AFRICASTALKING_USERNAME
-  ) {
-    try {
-      const form = new URLSearchParams({
-        username: process.env.AFRICASTALKING_USERNAME,
-        to: d.phone,
-        message: `${d.title}: ${d.body}`,
-      });
-      const res = await fetch(
-        "https://api.africastalking.com/version1/messaging",
-        {
-          method: "POST",
-          headers: {
-            apiKey: process.env.AFRICASTALKING_API_KEY,
-            accept: "application/json",
-            "content-type": "application/x-www-form-urlencoded",
-          },
-          body: form.toString(),
-          signal: AbortSignal.timeout(4000),
-        }
-      );
-      status = res.ok ? "SENT" : "FAILED";
-      providerRef = `at-sms-http-${res.status}`;
-    } catch {
-      status = "FAILED";
-      providerRef = "at-sms-timeout";
-    }
+  if (!result.notification) {
+    return reply.code(500).send({ error: "NOTIFICATION_RECORD_FAILED" });
   }
 
-  const inserted = await sql`
-    INSERT INTO notif.messages (
-      user_id, phone, channel, event_subject, locale, title, body, payload, status, provider_ref
-    )
-    VALUES (
-      ${d.userId ?? null}::uuid, ${d.phone ?? null}, ${d.channel},
-      ${d.eventSubject}, ${d.locale}, ${d.title}, ${d.body},
-      ${JSON.stringify(d.payload)}::jsonb, ${status}, ${providerRef}
-    )
-    RETURNING id, channel, event_subject AS "eventSubject", status, provider_ref AS "providerRef", created_at AS "createdAt"
-  `;
-
   return reply.code(201).send({
-    notification: inserted[0],
-    matchedSubscriptions,
+    notification: result.notification,
+    matchedSubscriptions: result.delivery.matchedSubscriptions,
+    delivery: result.delivery,
   });
 });
 

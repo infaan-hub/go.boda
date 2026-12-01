@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getSql } from "@goboda/db";
 import { verifyAdminRequest } from "@admin/lib/admin-auth";
+import { deliverNotification } from "@/server/domains/notification/delivery";
 
 export const dynamic = "force-dynamic";
 
@@ -104,18 +105,20 @@ export async function POST(request: Request) {
     }
 
     if (ticket.reporterPhone) {
-      await sql`
-        INSERT INTO notif.messages (
-          phone, channel, event_subject, locale, title, body, payload, status, provider_ref
-        )
-        VALUES (
-          ${ticket.reporterPhone}, 'WHATSAPP', 'support.ticket_reply', 'sw',
-          ${`Go.boda Support: ${ticket.subject}`},
-          ${`[SW] ${d.opsReplySw}\n[EN] ${d.opsReplyEn}`},
-          ${JSON.stringify({ ticketId: ticket.id, repliedByAdminId: auth.admin.id })}::jsonb,
-          'SENT', 'ops-support-reply'
-        )
-      `;
+      await deliverNotification({
+        phone: ticket.reporterPhone,
+        channel: "WHATSAPP",
+        eventSubject: "support.ticket_reply",
+        locale: "sw",
+        title: `Go.boda Support: ${ticket.subject}`,
+        body: `[SW] ${d.opsReplySw}\n[EN] ${d.opsReplyEn}`,
+        providerRef: `ops-support-reply-${ticket.id}`,
+        payload: {
+          ticketId: ticket.id,
+          repliedByAdminId: auth.admin.id,
+          url: "/notification",
+        },
+      });
     }
 
     return NextResponse.json({ updated: true, ticket });

@@ -15,6 +15,7 @@ import {
   X,
 } from "lucide-react";
 import { BrandLogo, LanguageSwitchLink, cn } from "@goboda/ui";
+import { CustomerPushPrompt } from "./customer-push-prompt";
 
 export function CustomerPortalShell({
   locale,
@@ -259,6 +260,8 @@ export function CustomerPortalShell({
           </button>
         </div>
       </header>
+
+      {showSignOut && <CustomerPushPrompt locale={locale} />}
 
       {children}
     </div>

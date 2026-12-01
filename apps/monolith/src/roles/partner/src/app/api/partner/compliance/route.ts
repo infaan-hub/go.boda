@@ -8,7 +8,10 @@ import {
   daysUntilDate,
   emitPartnerRealtimeEvent,
 } from "../../../../lib/partner-realtime";
-import { deliverWebPushToUser } from "../../../../lib/partner-webpush";
+import {
+  deliverNotification,
+  getUserLocale,
+} from "@/server/domains/notification/delivery";
 
 export const dynamic = "force-dynamic";
 
@@ -228,45 +231,35 @@ export async function POST(request: Request) {
     const bodyEn = `Compliance dates updated for ${current.plateNumber}. Synced with Go.boda Ops.`;
     const titleSw = "Nyaraka Zimesasishwa";
     const bodySw = `Tarehe za leseni/bima za ${current.plateNumber} zimehifadhiwa na kusawazishwa na Go.boda Ops.`;
+    const locale = await getUserLocale(auth.partner.id, "en");
+    const title = locale === "sw" ? titleSw : titleEn;
+    const body = locale === "sw" ? bodySw : bodyEn;
 
-    await sql`
-      INSERT INTO notif.messages (
-        user_id, phone, channel, event_subject, locale, title, body, payload, status, provider_ref
-      )
-      VALUES (
-        ${auth.partner.id}::uuid,
-        ${auth.partner.phone},
-        'WEB_PUSH',
-        'compliance.document_renewed',
-        'en',
-        ${titleEn},
-        ${bodyEn},
-        ${JSON.stringify({
-          titleSw,
-          bodySw,
-          titleEn,
-          bodyEn,
-          url: "/partner/kyc",
-          licenseExpiry: nextLicenseExpiry,
-          insuranceExpiry: nextInsuranceExpiry,
-        })}::jsonb,
-        'SENT',
-        'partner-compliance-renewal'
-      )
-    `.catch(() => null);
+    await deliverNotification({
+      userId: auth.partner.id,
+      phone: auth.partner.phone,
+      channel: "WEB_PUSH",
+      eventSubject: "compliance.document_renewed",
+      locale,
+      title,
+      body,
+      providerRef: `partner-compliance-renewal-${auth.partner.id}-${nextLicenseExpiry}`,
+      payload: {
+        titleSw,
+        bodySw,
+        titleEn,
+        bodyEn,
+        url: "/partner/kyc",
+        licenseExpiry: nextLicenseExpiry,
+        insuranceExpiry: nextInsuranceExpiry,
+      },
+    });
 
     emitPartnerRealtimeEvent({
       operatorId: auth.partner.id,
       transportType: current.transportType,
       reason: "compliance_renewed",
     });
-
-    void deliverWebPushToUser(auth.partner.id, {
-      title: titleEn,
-      body: bodyEn,
-      url: "/partner/kyc",
-      eventSubject: "compliance.document_renewed",
-    }).catch(() => null);
 
     const licenseDaysLeft = daysUntilDate(nextLicenseExpiry);
     const insuranceDaysLeft = daysUntilDate(nextInsuranceExpiry);

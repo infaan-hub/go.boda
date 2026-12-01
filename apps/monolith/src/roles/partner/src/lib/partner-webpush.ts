@@ -1,4 +1,4 @@
-import webpush from "web-push";
+import * as webpush from "web-push";
 import { metric } from "@vercel/functions";
 import { getSql } from "@goboda/db";
 
@@ -170,18 +170,29 @@ export async function deliverWebPushToSegment(
     | "ALL_OPERATORS"
     | "BODABODA_RIDERS"
     | "BAJAJI_DRIVERS"
-    | "STONE_TOWN_RIDERS",
+    | "FLOAT_BLOCKED"
+    | "STONE_TOWN_RIDERS"
+    | "ALL_CUSTOMERS",
   payload: WebPushPayload
 ): Promise<WebPushDeliveryResult> {
   const sql = getSql(process.env.PARTNER_DATABASE_URL ?? process.env.DATABASE_URL);
   let subs: PushSubRow[] = [];
 
-  if (segment === "BODABODA_RIDERS" || segment === "STONE_TOWN_RIDERS") {
+  if (segment === "BODABODA_RIDERS") {
     subs = (await sql`
       SELECT s.id, s.user_id AS "userId", s.endpoint, s.p256dh, s.auth_key AS "authKey"
       FROM notif.push_subscriptions s
       JOIN operator.profiles p ON p.user_id = s.user_id
       WHERE s.active = TRUE AND p.transport_type = 'BODABODA'
+      LIMIT 200
+    `) as PushSubRow[];
+  } else if (segment === "STONE_TOWN_RIDERS") {
+    subs = (await sql`
+      SELECT s.id, s.user_id AS "userId", s.endpoint, s.p256dh, s.auth_key AS "authKey"
+      FROM notif.push_subscriptions s
+      JOIN operator.profiles p ON p.user_id = s.user_id
+      JOIN location.operator_positions pos ON pos.operator_id = s.user_id
+      WHERE s.active = TRUE AND p.transport_type = 'BODABODA' AND pos.is_online = TRUE
       LIMIT 200
     `) as PushSubRow[];
   } else if (segment === "BAJAJI_DRIVERS") {
@@ -190,6 +201,24 @@ export async function deliverWebPushToSegment(
       FROM notif.push_subscriptions s
       JOIN operator.profiles p ON p.user_id = s.user_id
       WHERE s.active = TRUE AND p.transport_type = 'BAJAJI'
+      LIMIT 200
+    `) as PushSubRow[];
+  } else if (segment === "FLOAT_BLOCKED") {
+    subs = (await sql`
+      SELECT s.id, s.user_id AS "userId", s.endpoint, s.p256dh, s.auth_key AS "authKey"
+      FROM notif.push_subscriptions s
+      JOIN finance.wallet_accounts w ON w.owner_id = s.user_id
+      WHERE s.active = TRUE
+        AND w.account_type = 'COMMISSION_FLOAT'
+        AND w.is_float_blocked = TRUE
+      LIMIT 200
+    `) as PushSubRow[];
+  } else if (segment === "ALL_CUSTOMERS") {
+    subs = (await sql`
+      SELECT s.id, s.user_id AS "userId", s.endpoint, s.p256dh, s.auth_key AS "authKey"
+      FROM notif.push_subscriptions s
+      JOIN auth.users u ON u.id = s.user_id
+      WHERE s.active = TRUE AND u.role = 'CUSTOMER'
       LIMIT 200
     `) as PushSubRow[];
   } else {

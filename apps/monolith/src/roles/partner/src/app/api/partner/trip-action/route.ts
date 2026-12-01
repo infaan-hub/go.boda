@@ -1,11 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
-import { waitUntil } from "@vercel/functions";
 import { z } from "zod";
 import { getSql } from "@goboda/db";
 import { verifyPartnerRequest } from "../../../../lib/partner-auth";
 import { emitPartnerRealtimeEvent } from "../../../../lib/partner-realtime";
-import { deliverWebPushToCustomer } from "../../../../lib/partner-webpush";
+import {
+  deliverNotification,
+  getUserLocale,
+} from "@/server/domains/notification/delivery";
 
 export const dynamic = "force-dynamic";
 
@@ -122,130 +124,140 @@ function tripUrl(tripId: string): string {
   return `/trips?tripId=${encodeURIComponent(tripId)}`;
 }
 
+type TripNotificationStage =
+  | "confirmed"
+  | "arrived"
+  | "started"
+  | "destination"
+  | "completed";
+
+interface TripStageCopy {
+  eventSubject: string;
+  providerRef: string;
+  titleSw: string;
+  bodySw: string;
+  titleEn: string;
+  bodyEn: string;
+}
+
+function buildTripStageCopy(
+  stage: TripNotificationStage,
+  trip: TripOwnershipRow,
+  operatorName: string
+): TripStageCopy {
+  const code = trip.tripCode;
+  const pickup = trip.pickupLabel;
+  const dropoff = trip.dropoffLabel;
+  const fare = trip.finalFareTzs ?? trip.estimatedFareTzs;
+
+  switch (stage) {
+    case "arrived":
+      return {
+        eventSubject: "trip.operator_arrived",
+        providerRef: `trip-arrived-${trip.id}`,
+        titleSw: "Amefika kituoni",
+        bodySw: `${operatorName} amefika ${pickup}.`,
+        titleEn: "Arrived at pickup",
+        bodyEn: `${operatorName} has arrived at ${pickup}.`,
+      };
+    case "started":
+      return {
+        eventSubject: "trip.started",
+        providerRef: `trip-started-${trip.id}`,
+        titleSw: `Safari ${code} imeanza`,
+        bodySw: `Safari yako imeanza. Tunaelekea ${dropoff}.`,
+        titleEn: `Trip ${code} started`,
+        bodyEn: `Your trip has started. Heading to ${dropoff}.`,
+      };
+    case "destination":
+      return {
+        eventSubject: "trip.destination_reached",
+        providerRef: `trip-destination-${trip.id}`,
+        titleSw: `Umefika ${dropoff}`,
+        bodySw: `Safari ${code} imefika mwisho. Tafadhali kamilisha malipo.`,
+        titleEn: "You have arrived",
+        bodyEn: `Trip ${code} has reached ${dropoff}. Please complete payment.`,
+      };
+    case "completed":
+      return {
+        eventSubject: "trip.completed",
+        providerRef: `trip-completed-${trip.id}`,
+        titleSw: `Safari ${code} imekamilika`,
+        bodySw: `Asante kwa kutumia Go.boda. Nauli ${Number(fare).toLocaleString("en-US")} TZS imethibitishwa.`,
+        titleEn: `Trip ${code} completed`,
+        bodyEn: `Thanks for riding with Go.boda. Fare TZS ${Number(fare).toLocaleString("en-US")} has been confirmed.`,
+      };
+    case "confirmed":
+    default:
+      return {
+        eventSubject: "trip.operator_confirmed",
+        providerRef: `trip-confirmed-${trip.id}`,
+        titleSw: `Safari ${code} imethibitishwa`,
+        bodySw: `${operatorName} amethibitisha safari yako na anakuja kukuchukua ${pickup}.`,
+        titleEn: `Trip ${code} confirmed`,
+        bodyEn: `${operatorName} confirmed your trip and is on the way to ${pickup}.`,
+      };
+  }
+}
+
+async function notifyCustomerTripStage(
+  sql: SqlClient,
+  operatorName: string,
+  trip: TripOwnershipRow,
+  stage: TripNotificationStage
+): Promise<boolean> {
+  const copy = buildTripStageCopy(stage, trip, operatorName);
+
+  const existing = await sql`
+    SELECT id FROM notif.messages
+    WHERE provider_ref = ${copy.providerRef}
+    LIMIT 1
+  `;
+  if (existing.length > 0) return false;
+
+  const locale = await getUserLocale(trip.customerId, "sw");
+  const title = locale === "sw" ? copy.titleSw : copy.titleEn;
+  const body = locale === "sw" ? copy.bodySw : copy.bodyEn;
+  const fare = trip.finalFareTzs ?? trip.estimatedFareTzs;
+
+  const result = await deliverNotification({
+    userId: trip.customerId,
+    channel: "WEB_PUSH",
+    eventSubject: copy.eventSubject,
+    locale,
+    title,
+    body,
+    providerRef: copy.providerRef,
+    payload: {
+      titleSw: copy.titleSw,
+      bodySw: copy.bodySw,
+      titleEn: copy.titleEn,
+      bodyEn: copy.bodyEn,
+      tripId: trip.id,
+      tripCode: trip.tripCode,
+      operatorName,
+      stage,
+      url: tripUrl(trip.id),
+      finalFareTzs: stage === "completed" ? fare : undefined,
+    },
+  });
+
+  return result.notification !== null;
+}
+
 async function notifyCustomerTripConfirmed(
   sql: SqlClient,
   operatorName: string,
   trip: TripOwnershipRow
 ): Promise<boolean> {
-  const providerRef = `trip-confirmed-${trip.id}`;
-  const existing = await sql`
-    SELECT id FROM notif.messages WHERE provider_ref = ${providerRef} LIMIT 1
-  `;
-  if (existing.length > 0) return false;
-
-  const titleSw = `Safari ${trip.tripCode} imethibitishwa`;
-  const bodySw = `${operatorName} amethibitisha safari yako na anakuja kukuchukua ${trip.pickupLabel}.`;
-  const titleEn = `Trip ${trip.tripCode} confirmed`;
-  const bodyEn = `${operatorName} confirmed your trip and is on the way to ${trip.pickupLabel}.`;
-
-  await sql`
-    INSERT INTO notif.messages (
-      user_id, channel, event_subject, locale, title, body, payload, status, provider_ref
-    )
-    VALUES (
-      ${trip.customerId}::uuid,
-      'WEB_PUSH',
-      'trip.operator_confirmed',
-      'sw',
-      ${titleSw},
-      ${bodySw},
-      ${JSON.stringify({
-        titleSw,
-        bodySw,
-        titleEn,
-        bodyEn,
-        tripId: trip.id,
-        tripCode: trip.tripCode,
-        operatorName,
-        url: tripUrl(trip.id),
-      })}::jsonb,
-      'SENT',
-      ${providerRef}
-    )
-  `.catch((err) => {
-    console.error("Trip confirmation notification record failed:", err);
-  });
-
-  waitUntil(
-    deliverWebPushToCustomer(trip.customerId, {
-      title: titleSw,
-      body: bodySw,
-      url: tripUrl(trip.id),
-      eventSubject: "trip.operator_confirmed",
-      data: {
-        tripId: trip.id,
-        tripCode: trip.tripCode,
-        operatorName,
-      },
-    }).catch((err) => {
-      console.error("Customer trip confirmation push failed:", err);
-      return null;
-    })
-  );
-
-  return true;
+  return notifyCustomerTripStage(sql, operatorName, trip, "confirmed");
 }
 
 async function notifyCustomerTripCompleted(
   sql: SqlClient,
   trip: TripOwnershipRow
 ): Promise<void> {
-  const providerRef = `trip-completed-${trip.id}`;
-  const existing = await sql`
-    SELECT id FROM notif.messages WHERE provider_ref = ${providerRef} LIMIT 1
-  `;
-  if (existing.length > 0) return;
-
-  const fare = trip.finalFareTzs ?? trip.estimatedFareTzs;
-  const titleSw = `Safari ${trip.tripCode} imekamilika`;
-  const bodySw = `Asante kwa kutumia Go.boda. Nauli ${Number(fare).toLocaleString("en-US")} TZS imethibitishwa.`;
-  const titleEn = `Trip ${trip.tripCode} completed`;
-  const bodyEn = `Thanks for riding with Go.boda. Fare TZS ${Number(fare).toLocaleString("en-US")} has been confirmed.`;
-
-  await sql`
-    INSERT INTO notif.messages (
-      user_id, channel, event_subject, locale, title, body, payload, status, provider_ref
-    )
-    VALUES (
-      ${trip.customerId}::uuid,
-      'WEB_PUSH',
-      'trip.completed',
-      'sw',
-      ${titleSw},
-      ${bodySw},
-      ${JSON.stringify({
-        titleSw,
-        bodySw,
-        titleEn,
-        bodyEn,
-        tripId: trip.id,
-        tripCode: trip.tripCode,
-        finalFareTzs: fare,
-        url: tripUrl(trip.id),
-      })}::jsonb,
-      'SENT',
-      ${providerRef}
-    )
-  `.catch((err) => {
-    console.error("Trip completion notification record failed:", err);
-  });
-
-  waitUntil(
-    deliverWebPushToCustomer(trip.customerId, {
-      title: titleSw,
-      body: bodySw,
-      url: tripUrl(trip.id),
-      eventSubject: "trip.completed",
-      data: {
-        tripId: trip.id,
-        tripCode: trip.tripCode,
-        finalFareTzs: fare,
-      },
-    }).catch((err) => {
-      console.error("Customer trip completion push failed:", err);
-      return null;
-    })
-  );
+  await notifyCustomerTripStage(sql, "Go.boda", trip, "completed");
 }
 
 async function completeTrip(
@@ -650,6 +662,15 @@ export async function POST(request: Request) {
           { status: 409 }
         );
       }
+      const arrivedTrip = await loadTrip(sql, operatorId, d.tripId);
+      if (arrivedTrip) {
+        await notifyCustomerTripStage(
+          sql,
+          auth.partner.name,
+          arrivedTrip,
+          "arrived"
+        );
+      }
       emitPartnerRealtimeEvent({ operatorId, reason: "trip_arrived" });
       return NextResponse.json({ arrived: true, trip: updated[0] });
     }
@@ -667,6 +688,15 @@ export async function POST(request: Request) {
         return NextResponse.json(
           { error: "INVALID_STATE_TRANSITION" },
           { status: 409 }
+        );
+      }
+      const startedTrip = await loadTrip(sql, operatorId, d.tripId);
+      if (startedTrip) {
+        await notifyCustomerTripStage(
+          sql,
+          auth.partner.name,
+          startedTrip,
+          "started"
         );
       }
       emitPartnerRealtimeEvent({ operatorId, reason: "trip_started" });
@@ -760,6 +790,15 @@ export async function POST(request: Request) {
         return NextResponse.json(
           { error: "INVALID_STATE_TRANSITION" },
           { status: completed.status }
+        );
+      }
+      const destinationTrip = await loadTrip(sql, operatorId, d.tripId);
+      if (destinationTrip) {
+        await notifyCustomerTripStage(
+          sql,
+          auth.partner.name,
+          destinationTrip,
+          "destination"
         );
       }
       emitPartnerRealtimeEvent({

@@ -4,6 +4,7 @@ import { getSql } from "@goboda/db";
 import { verifyAdminRequest } from "@admin/lib/admin-auth";
 import { emitPartnerRealtimeEvent } from "@partner/lib/partner-realtime";
 import { deliverWebPushToUser } from "@partner/lib/partner-webpush";
+import { deliverNotification } from "@/server/domains/notification/delivery";
 
 export const dynamic = "force-dynamic";
 
@@ -141,34 +142,26 @@ export async function POST(request: Request) {
           SET is_online = FALSE
           WHERE operator_id = ${p.userId}::uuid
         `;
-        await sql`
-          INSERT INTO notif.messages (
-            user_id, channel, event_subject, locale, title, body, payload, status, provider_ref
-          )
-          VALUES (
-            ${p.userId}::uuid, 'WEB_PUSH', 'compliance.account_paused', 'en',
-            'Account Paused — Document Expired',
-            'Your driving license or insurance has expired. Renew it on the KYC page to go back online.',
-            ${JSON.stringify({
-              titleSw: "Akaunti Imesitishwa — Nyaraka Zimeisha Muda",
-              bodySw: "Leseni au bima yako imeisha muda. Sasisha kwenye ukurasa wa KYC ili kurudi mtandaoni.",
-              titleEn: "Account Paused — Document Expired",
-              bodyEn: "Your driving license or insurance has expired. Renew it on the KYC page to go back online.",
-              url: "/partner/kyc",
-            })}::jsonb,
-            'SENT', 'ops-auto-pause'
-          )
-        `.catch(() => null);
+        await deliverNotification({
+          userId: p.userId,
+          channel: "WEB_PUSH",
+          eventSubject: "compliance.account_paused",
+          locale: "en",
+          title: "Account Paused — Document Expired",
+          body: "Your driving license or insurance has expired. Renew it on the KYC page to go back online.",
+          providerRef: `ops-auto-pause-${p.userId}`,
+          payload: {
+            titleSw: "Akaunti Imesitishwa — Nyaraka Zimeisha Muda",
+            bodySw: "Leseni au bima yako imeisha muda. Sasisha kwenye ukurasa wa KYC ili kurudi mtandaoni.",
+            titleEn: "Account Paused — Document Expired",
+            bodyEn: "Your driving license or insurance has expired. Renew it on the KYC page to go back online.",
+            url: "/partner/kyc",
+          },
+        });
         emitPartnerRealtimeEvent({
           operatorId: p.userId,
           reason: "compliance_auto_paused",
         });
-        void deliverWebPushToUser(p.userId, {
-          title: "Account Paused — Document Expired",
-          body: "Renew your driving license or insurance on KYC to resume shifts.",
-          url: "/partner/kyc",
-          eventSubject: "compliance.account_paused",
-        }).catch(() => null);
       }
       return NextResponse.json({ pausedCount: paused.length, paused });
     }
@@ -181,26 +174,25 @@ export async function POST(request: Request) {
     `) as Array<{ userId: string }>;
     const targetUserId = opRows[0]?.userId ?? null;
 
-    await sql`
-      INSERT INTO notif.messages (
-        user_id, phone, channel, event_subject, locale, title, body, payload, status, provider_ref
-      )
-      VALUES (
-        ${targetUserId}::uuid, ${d.phone}, 'WHATSAPP', 'compliance.expiry_reminder', 'sw',
-        'Sasisha Leseni / Bima — Go.boda Unguja',
-        ${`Habari ${d.fullName} (${d.plateNumber}), tafadhali sasisha leseni au bima yako kabla ya muda kuisha.`},
-        ${JSON.stringify({
-          operatorId: d.operatorId,
-          sentByAdmin: auth.admin.id,
-          titleSw: "Sasisha Leseni / Bima — Go.boda Unguja",
-          bodySw: `Habari ${d.fullName} (${d.plateNumber}), tafadhali sasisha leseni au bima yako kabla ya muda kuisha.`,
-          titleEn: "Renew License / Insurance — Go.boda Unguja",
-          bodyEn: `Hi ${d.fullName} (${d.plateNumber}), please renew your driving license or insurance before it expires.`,
-          url: "/partner/kyc",
-        })}::jsonb,
-        'SENT', 'ops-whatsapp-reminder'
-      )
-    `;
+    await deliverNotification({
+      userId: targetUserId,
+      phone: d.phone,
+      channel: "WHATSAPP",
+      eventSubject: "compliance.expiry_reminder",
+      locale: "sw",
+      title: "Sasisha Leseni / Bima — Go.boda Unguja",
+      body: `Habari ${d.fullName} (${d.plateNumber}), tafadhali sasisha leseni au bima yako kabla ya muda kuisha.`,
+      providerRef: `ops-whatsapp-reminder-${d.operatorId}`,
+      payload: {
+        operatorId: d.operatorId,
+        sentByAdmin: auth.admin.id,
+        titleSw: "Sasisha Leseni / Bima — Go.boda Unguja",
+        bodySw: `Habari ${d.fullName} (${d.plateNumber}), tafadhali sasisha leseni au bima yako kabla ya muda kuisha.`,
+        titleEn: "Renew License / Insurance — Go.boda Unguja",
+        bodyEn: `Hi ${d.fullName} (${d.plateNumber}), please renew your driving license or insurance before it expires.`,
+        url: "/partner/kyc",
+      },
+    });
     if (targetUserId) {
       emitPartnerRealtimeEvent({
         operatorId: targetUserId,

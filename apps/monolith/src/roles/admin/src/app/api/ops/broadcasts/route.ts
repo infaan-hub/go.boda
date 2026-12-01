@@ -4,6 +4,10 @@ import { getSql } from "@goboda/db";
 import { verifyAdminRequest } from "@admin/lib/admin-auth";
 import { emitPartnerRealtimeEvent } from "@partner/lib/partner-realtime";
 import { deliverWebPushToSegment } from "@partner/lib/partner-webpush";
+import {
+  sendSmsText,
+  sendWhatsAppText,
+} from "@/server/domains/notification/delivery";
 
 export const dynamic = "force-dynamic";
 
@@ -22,6 +26,73 @@ const broadcastSchema = z.object({
   titleEn: z.string().trim().min(2).max(140),
   bodyEn: z.string().trim().min(4).max(500),
 });
+
+type BroadcastSegment = z.infer<typeof broadcastSchema>["segment"];
+
+async function loadBroadcastPhones(
+  sql: ReturnType<typeof getSql>,
+  segment: BroadcastSegment
+): Promise<Array<{ userId: string; phone: string | null }>> {
+  if (segment === "ALL_OPERATORS") {
+    return (await sql`
+      SELECT u.id AS "userId", COALESCE(u.phone, p.phone) AS phone
+      FROM auth.users u
+      JOIN operator.profiles p ON p.user_id = u.id
+      WHERE COALESCE(u.phone, p.phone) IS NOT NULL
+      LIMIT 200
+    `) as Array<{ userId: string; phone: string | null }>;
+  }
+  if (segment === "BODABODA_RIDERS") {
+    return (await sql`
+      SELECT u.id AS "userId", COALESCE(u.phone, p.phone) AS phone
+      FROM auth.users u
+      JOIN operator.profiles p ON p.user_id = u.id
+      WHERE p.transport_type = 'BODABODA'
+        AND COALESCE(u.phone, p.phone) IS NOT NULL
+      LIMIT 200
+    `) as Array<{ userId: string; phone: string | null }>;
+  }
+  if (segment === "BAJAJI_DRIVERS") {
+    return (await sql`
+      SELECT u.id AS "userId", COALESCE(u.phone, p.phone) AS phone
+      FROM auth.users u
+      JOIN operator.profiles p ON p.user_id = u.id
+      WHERE p.transport_type = 'BAJAJI'
+        AND COALESCE(u.phone, p.phone) IS NOT NULL
+      LIMIT 200
+    `) as Array<{ userId: string; phone: string | null }>;
+  }
+  if (segment === "STONE_TOWN_RIDERS") {
+    return (await sql`
+      SELECT u.id AS "userId", COALESCE(u.phone, p.phone) AS phone
+      FROM auth.users u
+      JOIN operator.profiles p ON p.user_id = u.id
+      JOIN location.operator_positions pos ON pos.operator_id = u.id
+      WHERE p.transport_type = 'BODABODA'
+        AND pos.is_online = TRUE
+        AND COALESCE(u.phone, p.phone) IS NOT NULL
+      LIMIT 200
+    `) as Array<{ userId: string; phone: string | null }>;
+  }
+  if (segment === "FLOAT_BLOCKED") {
+    return (await sql`
+      SELECT u.id AS "userId", COALESCE(u.phone, p.phone) AS phone
+      FROM auth.users u
+      JOIN finance.wallet_accounts w ON w.owner_id = u.id
+      LEFT JOIN operator.profiles p ON p.user_id = u.id
+      WHERE w.account_type = 'COMMISSION_FLOAT'
+        AND w.is_float_blocked = TRUE
+        AND COALESCE(u.phone, p.phone) IS NOT NULL
+      LIMIT 200
+    `) as Array<{ userId: string; phone: string | null }>;
+  }
+  return (await sql`
+    SELECT id AS "userId", phone
+    FROM auth.users
+    WHERE role = 'CUSTOMER' AND phone IS NOT NULL
+    LIMIT 200
+  `) as Array<{ userId: string; phone: string | null }>;
+}
 
 export async function GET(request: Request) {
   const auth = await verifyAdminRequest(request);
@@ -87,38 +158,13 @@ export async function POST(request: Request) {
       recipientCount = Number((c[0] as { n?: number })?.n ?? 0);
     }
 
-    const inserted = await sql`
-      INSERT INTO notif.messages (
-        channel, event_subject, locale, title, body, payload, status, provider_ref
-      )
-      VALUES (
-        ${d.channel},
-        ${`ops.broadcast.${d.segment.toLowerCase()}`},
-        'sw',
-        ${`${d.titleSw} / ${d.titleEn}`},
-        ${`[SW] ${d.bodySw}\n[EN] ${d.bodyEn}`},
-        ${JSON.stringify({
-          segment: d.segment,
-          titleSw: d.titleSw,
-          bodySw: d.bodySw,
-          titleEn: d.titleEn,
-          bodyEn: d.bodyEn,
-          recipientCount,
-          sentByAdminId: auth.admin.id,
-          sentByAdminName: auth.admin.name,
-        })}::jsonb,
-        'SENT',
-        ${`ops-broadcast-${d.segment.toLowerCase()}`}
-      )
-      RETURNING id, channel, event_subject AS "eventSubject", title, body, payload, status, created_at AS "createdAt"
-    `;
-
-    if (
+    const isOperatorSegment =
       d.segment === "ALL_OPERATORS" ||
       d.segment === "BODABODA_RIDERS" ||
       d.segment === "BAJAJI_DRIVERS" ||
-      d.segment === "STONE_TOWN_RIDERS"
-    ) {
+      d.segment === "STONE_TOWN_RIDERS";
+
+    if (isOperatorSegment) {
       const targetTransport: "ALL" | "BODABODA" | "BAJAJI" =
         d.segment === "BAJAJI_DRIVERS"
           ? "BAJAJI"
@@ -130,17 +176,92 @@ export async function POST(request: Request) {
         transportType: targetTransport,
         reason: "ops_broadcast",
       });
-
-      void deliverWebPushToSegment(d.segment, {
-        title: d.titleEn,
-        body: d.bodyEn,
-        url: "/partner/notifications",
-        eventSubject: `ops.broadcast.${d.segment.toLowerCase()}`,
-      }).catch(() => null);
     }
 
+    const eventSubject = `ops.broadcast.${d.segment.toLowerCase()}`;
+    const pushUrl = isOperatorSegment ? "/partner/notifications" : "/notification";
+    let deliveryStatus: "SENT" | "SIMULATED" | "FAILED" = "SIMULATED";
+    let deliverySummary: { attempted: number; sent: number; failed: number } = {
+      attempted: 0,
+      sent: 0,
+      failed: 0,
+    };
+
+    if (d.channel === "WEB_PUSH") {
+      const push = await deliverWebPushToSegment(d.segment, {
+        title: d.titleEn,
+        body: d.bodyEn,
+        url: pushUrl,
+        eventSubject,
+        tag: eventSubject,
+      });
+      deliverySummary = {
+        attempted: push.attempted,
+        sent: push.delivered,
+        failed: push.failed,
+      };
+      deliveryStatus =
+        !push.configured || push.attempted === 0
+          ? "SIMULATED"
+          : push.delivered > 0
+            ? "SENT"
+            : "FAILED";
+    } else {
+      const recipients = await loadBroadcastPhones(sql, d.segment);
+      const messageTitle = `${d.titleSw} / ${d.titleEn}`;
+      const messageBody = `[SW] ${d.bodySw}\n[EN] ${d.bodyEn}`;
+      const results = await Promise.all(
+        recipients.map((recipient) =>
+          d.channel === "WHATSAPP"
+            ? sendWhatsAppText(recipient.phone, messageTitle, messageBody)
+            : sendSmsText(recipient.phone, messageTitle, messageBody)
+        )
+      );
+      const sent = results.filter((result) => result.status === "SENT").length;
+      const failed = results.filter((result) => result.status === "FAILED").length;
+      deliverySummary = { attempted: recipients.length, sent, failed };
+      deliveryStatus =
+        sent > 0 ? "SENT" : failed > 0 ? "FAILED" : "SIMULATED";
+    }
+
+    const providerRef = `ops-${d.channel.toLowerCase()}-${deliveryStatus.toLowerCase()}-${deliverySummary.sent}/${deliverySummary.attempted}`;
+
+    const inserted = await sql`
+      INSERT INTO notif.messages (
+        channel, event_subject, locale, title, body, payload, status, provider_ref
+      )
+      VALUES (
+        ${d.channel},
+        ${eventSubject},
+        'sw',
+        ${`${d.titleSw} / ${d.titleEn}`},
+        ${`[SW] ${d.bodySw}\n[EN] ${d.bodyEn}`},
+        ${JSON.stringify({
+          segment: d.segment,
+          titleSw: d.titleSw,
+          bodySw: d.bodySw,
+          titleEn: d.titleEn,
+          bodyEn: d.bodyEn,
+          recipientCount,
+          deliveryStatus,
+          delivery: deliverySummary,
+          sentByAdminId: auth.admin.id,
+          sentByAdminName: auth.admin.name,
+        })}::jsonb,
+        ${deliveryStatus},
+        ${providerRef}
+      )
+      RETURNING id, channel, event_subject AS "eventSubject", title, body, payload, status, created_at AS "createdAt"
+    `;
+
     return NextResponse.json(
-      { sent: true, recipientCount, broadcast: inserted[0] },
+      {
+        sent: deliveryStatus !== "FAILED",
+        recipientCount,
+        deliveryStatus,
+        delivery: deliverySummary,
+        broadcast: inserted[0],
+      },
       { status: 201 }
     );
   } catch (err) {
