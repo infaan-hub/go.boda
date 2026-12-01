@@ -12,6 +12,7 @@ interface PartnerProfileRow {
   plateNumber: string | null;
   homeKituo: string | null;
   kycStatus: string | null;
+  isOnline: boolean | null;
 }
 
 export interface PartnerPageData {
@@ -21,6 +22,7 @@ export interface PartnerPageData {
   partnerPhone: string;
   partnerRole: "BODABODA_RIDER" | "BAJAJI_DRIVER";
   partnerTransportType: TransportType;
+  partnerIsOnline: boolean;
   partnerPlateNumber?: string;
   partnerKituo?: string;
 }
@@ -51,7 +53,8 @@ export async function requirePartnerPageData(
       SELECT transport_type AS "transportType",
              plate_number AS "plateNumber",
              home_kituo AS "homeKituo",
-             kyc_status AS "kycStatus"
+             kyc_status AS "kycStatus",
+             is_online AS "isOnline"
       FROM operator.profiles
       WHERE user_id = ${partner.id}::uuid
       LIMIT 1
@@ -80,6 +83,7 @@ export async function requirePartnerPageData(
     partnerPhone: partner.phone,
     partnerRole: assignedRole,
     partnerTransportType: assignedTransportType,
+    partnerIsOnline: Boolean(profile?.isOnline),
     partnerPlateNumber: profile?.plateNumber ?? undefined,
     partnerKituo: profile?.homeKituo ?? undefined,
   };

@@ -143,6 +143,7 @@ function PartnerHomeContent({
   nightMode,
   partnerName,
   partnerTransportType,
+  partnerIsOnline,
   partnerPlateNumber,
   partnerKituo,
 }: {
@@ -151,6 +152,7 @@ function PartnerHomeContent({
   nightMode: boolean;
   partnerName?: string;
   partnerTransportType?: TransportType;
+  partnerIsOnline?: boolean;
   partnerPlateNumber?: string;
   partnerKituo?: string;
 }) {
@@ -160,8 +162,18 @@ function PartnerHomeContent({
   const [operatorType, setOperatorType] = React.useState<TransportType>(
     partnerTransportType ?? TransportType.BODABODA
   );
-  const [isOnline, setIsOnline] = React.useState(false);
+  // Hydrate the real persisted shift status from the server so a page refresh
+  // never resets an online rider/driver to offline.
+  const [isOnline, setIsOnline] = React.useState(
+    partnerIsOnline ?? snapshot?.profile?.isOnline ?? false
+  );
   const [availabilityBusy, setAvailabilityBusy] = React.useState(false);
+  // Ignores stale realtime snapshots that were generated just before/while the
+  // rider or driver explicitly toggled availability.
+  const availabilityIntentRef = React.useRef<{
+    isOnline: boolean;
+    at: number;
+  } | null>(null);
 
   // Shift & Earnings Counters (hydrated live via WebSocket / SSE snapshot)
   const [todayNetTzs, setTodayNetTzs] = React.useState(0);
@@ -254,7 +266,14 @@ function PartnerHomeContent({
     if (!snapshot) return;
 
     if (snapshot.profile) {
-      setIsOnline(snapshot.profile.isOnline);
+      const intent = availabilityIntentRef.current;
+      const intentIsRecent = intent !== null && Date.now() - intent.at < 15000;
+      if (!intentIsRecent || snapshot.profile.isOnline === intent?.isOnline) {
+        setIsOnline(snapshot.profile.isOnline);
+        if (intent && snapshot.profile.isOnline === intent.isOnline) {
+          availabilityIntentRef.current = null;
+        }
+      }
     }
 
     setTodayNetTzs(snapshot.todayStats.todayNetTzs);
@@ -339,6 +358,51 @@ function PartnerHomeContent({
       setIncomingOffer((prev) => (prev?.isLiveDb ? null : prev));
     }
   }, [snapshot, locale]);
+
+  // Read the persisted shift status directly from the database. This keeps the
+  // On/Off button accurate on refresh even if the realtime socket is still
+  // connecting, reconnecting, or unavailable.
+  const syncAvailability = React.useCallback(async () => {
+    try {
+      const res = await fetch("/api/partner/availability", {
+        cache: "no-store",
+      });
+      if (!res.ok) return;
+      const json = (await res.json().catch(() => null)) as {
+        isOnline?: boolean;
+      } | null;
+      if (typeof json?.isOnline !== "boolean") return;
+
+      const intent = availabilityIntentRef.current;
+      const intentIsRecent = intent !== null && Date.now() - intent.at < 15000;
+      if (intentIsRecent && json.isOnline !== intent.isOnline) return;
+
+      setIsOnline(json.isOnline);
+      if (intent && json.isOnline === intent.isOnline) {
+        availabilityIntentRef.current = null;
+      }
+    } catch {
+      // Keep the last known status during transient network errors.
+    }
+  }, []);
+
+  React.useEffect(() => {
+    void syncAvailability();
+
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") void syncAvailability();
+    };
+    const handleOnline = () => {
+      void syncAvailability();
+    };
+
+    document.addEventListener("visibilitychange", handleVisibility);
+    window.addEventListener("online", handleOnline);
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibility);
+      window.removeEventListener("online", handleOnline);
+    };
+  }, [syncAvailability]);
 
   const hasAssignedCategory = Boolean(partnerTransportType);
   const activeOperatorType = partnerTransportType ?? operatorType;
@@ -434,6 +498,11 @@ function PartnerHomeContent({
         }
       }
 
+      availabilityIntentRef.current = {
+        isOnline: nextOnline,
+        at: Date.now(),
+      };
+
       const res = await fetch("/api/partner/availability", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -443,23 +512,30 @@ function PartnerHomeContent({
       if (res.ok) {
         setIsOnline(nextOnline);
         await refreshNow();
+        void syncAvailability();
       } else {
+        availabilityIntentRef.current = null;
         const errJson = (await res.json().catch(() => null)) as {
           message?: string;
         } | null;
-        if (res.status === 401) {
-          setIsOnline(nextOnline);
-        } else {
-          setStatusNotice(
-            errJson?.message ||
-              (locale === "sw"
+        setStatusNotice(
+          errJson?.message ||
+            (res.status === 401
+              ? locale === "sw"
+                ? "Kipindi kimeisha. Tafadhali ingia tena."
+                : "Your session expired. Please sign in again."
+              : locale === "sw"
                 ? "Haiwezekani kubadili hali ya mtandaoni sasa."
                 : "Could not update online availability.")
-          );
-        }
+        );
       }
     } catch {
-      setIsOnline(nextOnline);
+      availabilityIntentRef.current = null;
+      setStatusNotice(
+        locale === "sw"
+          ? "Mawasiliano yameshindwa. Hakikisha mtandao kisha ujaribu tena."
+          : "Network error. Check your connection and try again."
+      );
     } finally {
       setAvailabilityBusy(false);
     }
@@ -1758,6 +1834,7 @@ export function PartnerHomeView(props: {
   locale: "sw" | "en";
   partnerName?: string;
   partnerTransportType?: TransportType;
+  partnerIsOnline?: boolean;
   partnerPlateNumber?: string;
   partnerKituo?: string;
 }) {

@@ -6,6 +6,38 @@ import { emitPartnerRealtimeEvent } from "../../../../lib/partner-realtime";
 
 export const dynamic = "force-dynamic";
 
+export async function GET(request: Request) {
+  const auth = await verifyPartnerRequest(request);
+  if (!auth.ok) return auth.response;
+
+  try {
+    const sql = getSql(process.env.DATABASE_URL ?? process.env.PARTNER_DATABASE_URL);
+    const rows = (await sql`
+      SELECT is_online AS "isOnline", updated_at AS "updatedAt"
+      FROM operator.profiles
+      WHERE user_id = ${auth.partner.id}::uuid
+      LIMIT 1
+    `) as Array<{ isOnline: boolean; updatedAt: string }>;
+
+    if (!rows[0]) {
+      return NextResponse.json(
+        { error: "PROFILE_NOT_FOUND", message: "Complete KYC onboarding first." },
+        { status: 404 }
+      );
+    }
+
+    return NextResponse.json(
+      { isOnline: Boolean(rows[0].isOnline), updatedAt: rows[0].updatedAt },
+      { headers: { "Cache-Control": "no-store, max-age=0" } }
+    );
+  } catch (err) {
+    return NextResponse.json(
+      { error: "AVAILABILITY_READ_FAILED", message: err instanceof Error ? err.message : "DB error" },
+      { status: 500 }
+    );
+  }
+}
+
 const availabilitySchema = z.object({
   isOnline: z.boolean(),
   lat: z.number().min(-90).max(90).optional(),

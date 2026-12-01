@@ -14,6 +14,7 @@ export default async function PartnerEarningsPage({
       locale={data.locale}
       partnerName={data.partnerName}
       partnerTransportType={data.partnerTransportType}
+      partnerIsOnline={data.partnerIsOnline}
       partnerPlateNumber={data.partnerPlateNumber}
       partnerKituo={data.partnerKituo}
     />
