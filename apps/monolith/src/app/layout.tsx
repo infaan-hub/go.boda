@@ -24,7 +24,7 @@ const jakarta = localFont({
 });
 
 export const metadata: Metadata = {
-  title: "Go.boda — Unguja Bodaboda & Bajaji",
+  title: "Go.boda",
   description:
     "Request nearby Bodaboda and Bajaji transport anywhere on Unguja Island, Zanzibar.",
   manifest: "/manifest.webmanifest",
