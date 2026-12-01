@@ -277,7 +277,6 @@ export async function POST(request: Request) {
         rejection_reason = NULL,
         approved_by = EXCLUDED.approved_by,
         approved_at = NOW(),
-        is_online = FALSE,
         updated_at = NOW()
       RETURNING
         id, user_id AS "userId", transport_type AS "transportType",

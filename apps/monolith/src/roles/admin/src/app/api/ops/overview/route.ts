@@ -53,7 +53,7 @@ export async function GET(request: Request) {
         FROM location.operator_positions
         WHERE is_online = TRUE
         ORDER BY last_seen_at DESC
-        LIMIT 100
+        LIMIT 500
       `,
       sql`
         SELECT
@@ -77,7 +77,7 @@ export async function GET(request: Request) {
         ORDER BY
           CASE WHEN kyc_status = 'PENDING_VERIFICATION' THEN 0 ELSE 1 END,
           created_at DESC
-        LIMIT 60
+        LIMIT 500
       `,
       sql`
         SELECT
