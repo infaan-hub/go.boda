@@ -1,6 +1,7 @@
 import { randomInt } from "node:crypto";
 import { NextResponse } from "next/server";
 import { getSql } from "@goboda/db";
+import { verifyCustomerRequest } from "@/lib/customer-auth";
 
 export const dynamic = "force-dynamic";
 
@@ -8,6 +9,9 @@ export async function POST(
   request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
+  const auth = await verifyCustomerRequest(request);
+  if (!auth.ok) return auth.response;
+
   const { id } = await context.params;
   const body = (await request.json().catch(() => ({}))) as {
     lat?: number;
@@ -22,6 +26,7 @@ export async function POST(
              operator_plate, pickup_effective_lat, pickup_effective_lng
       FROM trip.trips
       WHERE id = ${id}::uuid
+        AND customer_id = ${auth.customer.id}::uuid
       LIMIT 1
     `) as Array<{
       id: string;

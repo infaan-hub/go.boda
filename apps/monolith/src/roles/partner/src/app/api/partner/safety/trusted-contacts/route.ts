@@ -19,6 +19,9 @@ const addPartnerContactSchema = z.object({
   autoShareTrips: z.boolean().default(true),
 });
 
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 async function resolveOwner(
   request: Request,
   fallbackKey?: string | null,
@@ -37,8 +40,22 @@ async function resolveOwner(
   const cleaned = fallbackKey?.trim();
   const role =
     fallbackRole === "BAJAJI_DRIVER" ? "BAJAJI_DRIVER" : "BODABODA_RIDER";
+  if (!cleaned || cleaned.length < 4 || UUID_RE.test(cleaned)) {
+    return {
+      ownerKey: null,
+      ownerRole: role,
+    };
+  }
+  // Never allow unauthenticated callers to read/modify contacts owned by a registered user ID
+  const sql = getSql(process.env.DATABASE_URL ?? process.env.PARTNER_DATABASE_URL);
+  const existingUser = (await sql`
+    SELECT 1 FROM auth.users WHERE id::text = ${cleaned} LIMIT 1
+  `) as Array<Record<string, unknown>>;
+  if (existingUser.length > 0) {
+    return { ownerKey: null, ownerRole: role };
+  }
   return {
-    ownerKey: cleaned && cleaned.length >= 4 ? cleaned : null,
+    ownerKey: cleaned,
     ownerRole: role,
   };
 }

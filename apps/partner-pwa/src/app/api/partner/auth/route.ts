@@ -33,16 +33,75 @@ export async function POST(request: Request) {
 
   try {
     const sql = getSql(process.env.PARTNER_DATABASE_URL ?? process.env.DATABASE_URL);
-    const userRows = (await sql`
-      INSERT INTO auth.users (phone, role, name, language)
-      VALUES (${phone}, ${role}, ${d.name}, 'sw')
-      ON CONFLICT (phone) DO UPDATE SET
-        name = COALESCE(NULLIF(auth.users.name, ''), EXCLUDED.name),
-        updated_at = NOW()
-      RETURNING id, phone, role, name
-    `) as Array<{ id: string; phone: string; role: string; name: string | null }>;
+    const existingRows = (await sql`
+      SELECT id, phone, role, name, password_hash AS "passwordHash", status
+      FROM auth.users
+      WHERE phone = ${phone}
+      LIMIT 1
+    `) as Array<{
+      id: string;
+      phone: string;
+      role: string;
+      name: string | null;
+      passwordHash: string | null;
+      status: string | null;
+    }>;
 
-    const user = userRows[0]!;
+    const existingUser = existingRows[0];
+    let user: { id: string; phone: string; role: string; name: string | null };
+
+    if (existingUser) {
+      if (
+        existingUser.role !== "BODABODA_RIDER" &&
+        existingUser.role !== "BAJAJI_DRIVER"
+      ) {
+        return NextResponse.json(
+          {
+            error: "ACCOUNT_ROLE_CONFLICT",
+            message:
+              "This phone number belongs to a Customer or Admin account and cannot sign in here.",
+          },
+          { status: 403 }
+        );
+      }
+      if (existingUser.status === "SUSPENDED") {
+        return NextResponse.json(
+          {
+            error: "ACCOUNT_SUSPENDED",
+            message: "This account is suspended. Contact Go.boda Operations.",
+          },
+          { status: 403 }
+        );
+      }
+      if (existingUser.passwordHash) {
+        return NextResponse.json(
+          {
+            error: "PASSWORD_LOGIN_REQUIRED",
+            message:
+              "This rider/driver account requires username and password sign-in.",
+          },
+          { status: 403 }
+        );
+      }
+
+      const updatedRows = (await sql`
+        UPDATE auth.users
+        SET
+          name = COALESCE(NULLIF(auth.users.name, ''), ${d.name}),
+          updated_at = NOW()
+        WHERE id = ${existingUser.id}::uuid
+        RETURNING id, phone, role, name
+      `) as Array<{ id: string; phone: string; role: string; name: string | null }>;
+      user = updatedRows[0]!;
+    } else {
+      const insertedRows = (await sql`
+        INSERT INTO auth.users (phone, role, name, language)
+        VALUES (${phone}, ${role}, ${d.name}, 'sw')
+        RETURNING id, phone, role, name
+      `) as Array<{ id: string; phone: string; role: string; name: string | null }>;
+      user = insertedRows[0]!;
+    }
+
     const effectiveRole =
       user.role === "BAJAJI_DRIVER" ? "BAJAJI_DRIVER" : "BODABODA_RIDER";
     const effectiveType =

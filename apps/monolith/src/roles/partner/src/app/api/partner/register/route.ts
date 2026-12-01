@@ -100,23 +100,41 @@ export async function POST(request: Request) {
     }
 
     const existingUsers = (await sql`
-      SELECT id, role
+      SELECT id, role, username, phone
       FROM auth.users
       WHERE LOWER(username) = LOWER(${username}) OR phone = ${phone}
       LIMIT 1
-    `) as ExistingUserRow[];
+    `) as Array<{ id: string; role: string; username: string | null; phone: string | null }>;
 
     const existing = existingUsers[0];
-    if (
-      existing &&
-      existing.role !== "BODABODA_RIDER" &&
-      existing.role !== "BAJAJI_DRIVER"
-    ) {
+    if (existing) {
+      if (
+        existing.role !== "BODABODA_RIDER" &&
+        existing.role !== "BAJAJI_DRIVER"
+      ) {
+        return NextResponse.json(
+          {
+            error: "ACCOUNT_ROLE_CONFLICT",
+            message:
+              "This username or phone already belongs to a Customer/Admin account.",
+          },
+          { status: 409 }
+        );
+      }
+
+      const duplicatePhone = existing.phone === phone;
+      const duplicateUsername =
+        existing.username !== null &&
+        existing.username.toLowerCase() === username.toLowerCase();
       return NextResponse.json(
         {
-          error: "ACCOUNT_ROLE_CONFLICT",
+          error: "OPERATOR_ALREADY_EXISTS",
           message:
-            "This username or phone already belongs to a Customer/Admin account.",
+            duplicatePhone && duplicateUsername
+              ? "An operator with this username and phone number already exists. Use a unique username and phone number so existing partners are not overwritten."
+              : duplicatePhone
+              ? "This phone number is already registered to another partner."
+              : "This username is already registered to another partner.",
         },
         { status: 409 }
       );
@@ -130,7 +148,7 @@ export async function POST(request: Request) {
       LIMIT 1
     `) as Array<{ userId: string }>;
 
-    if (plateOwners[0] && (!existing || plateOwners[0].userId !== existing.id)) {
+    if (plateOwners[0]) {
       return NextResponse.json(
         {
           error: "PLATE_ALREADY_REGISTERED",
@@ -142,30 +160,12 @@ export async function POST(request: Request) {
 
     const passwordHash = hashPassword(d.password);
 
-    let userId: string;
-    if (existing) {
-      const updated = (await sql`
-        UPDATE auth.users
-        SET
-          username = ${username},
-          password_hash = ${passwordHash},
-          phone = ${phone},
-          name = ${d.fullName},
-          role = ${role},
-          status = 'ACTIVE',
-          updated_at = NOW()
-        WHERE id = ${existing.id}::uuid
-        RETURNING id
-      `) as Array<{ id: string }>;
-      userId = updated[0]!.id;
-    } else {
-      const inserted = (await sql`
-        INSERT INTO auth.users (phone, username, password_hash, name, role, language)
-        VALUES (${phone}, ${username}, ${passwordHash}, ${d.fullName}, ${role}, 'sw')
-        RETURNING id
-      `) as Array<{ id: string }>;
-      userId = inserted[0]!.id;
-    }
+    const inserted = (await sql`
+      INSERT INTO auth.users (phone, username, password_hash, name, role, language)
+      VALUES (${phone}, ${username}, ${passwordHash}, ${d.fullName}, ${role}, 'sw')
+      RETURNING id
+    `) as Array<{ id: string }>;
+    const userId = inserted[0]!.id;
 
     const profiles = (await sql`
       INSERT INTO operator.profiles (

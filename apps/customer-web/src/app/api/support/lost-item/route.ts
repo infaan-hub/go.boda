@@ -20,18 +20,11 @@ const createTicketSchema = z.object({
 });
 
 export async function GET(request: Request) {
-  const { searchParams } = new URL(request.url);
   const auth = await verifyCustomerRequest(request);
-  const phoneParam = searchParams.get("phone")?.trim();
-  const phone = auth.ok
-    ? auth.customer.phone
-    : phoneParam
-      ? normalizeTzPhone(phoneParam)
-      : null;
-
-  if (!phone) {
-    return NextResponse.json({ tickets: [] });
+  if (!auth.ok) {
+    return NextResponse.json({ count: 0, tickets: [] });
   }
+  const phone = auth.customer.phone;
 
   try {
     const sql = getSql(process.env.ADMIN_DATABASE_URL ?? process.env.PARTNER_DATABASE_URL ?? process.env.DATABASE_URL);

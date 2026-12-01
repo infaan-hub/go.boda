@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getSql } from "@goboda/db";
+import { verifyCustomerRequest } from "@/lib/customer-auth";
 
 export const dynamic = "force-dynamic";
 
@@ -14,6 +15,9 @@ export async function POST(
   request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
+  const auth = await verifyCustomerRequest(request);
+  if (!auth.ok) return auth.response;
+
   const { id } = await context.params;
   const body = await request.json().catch(() => null);
   const parsed = rateSchema.safeParse(body);
@@ -31,6 +35,7 @@ export async function POST(
       SELECT id, customer_id, operator_id, transport_type
       FROM trip.trips
       WHERE id = ${id}::uuid
+        AND customer_id = ${auth.customer.id}::uuid
       LIMIT 1
     `) as Array<{
       id: string;
@@ -53,7 +58,7 @@ export async function POST(
         trip_id, rater_id, rater_role, ratee_id, stars, helmet_provided, comment
       )
       VALUES (
-        ${trip.id}::uuid, ${trip.customer_id}::uuid, 'CUSTOMER', ${rateeId}::uuid,
+        ${trip.id}::uuid, ${auth.customer.id}::uuid, 'CUSTOMER', ${rateeId}::uuid,
         ${d.stars}, ${helmetProvided}, ${d.comment}
       )
       ON CONFLICT (trip_id, rater_id) DO UPDATE SET

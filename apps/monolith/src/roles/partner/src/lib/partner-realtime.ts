@@ -474,8 +474,8 @@ export async function buildPartnerRealtimeSnapshot(
                created_at AS "createdAt"
         FROM notif.messages
         WHERE user_id = ${operatorId}::uuid
-           OR phone = ${operatorPhone}
-           OR event_subject = ANY(${broadcastSegments}::text[])
+           OR (user_id IS NULL AND phone = ${operatorPhone})
+           OR (user_id IS NULL AND event_subject = ANY(${broadcastSegments}::text[]))
         ORDER BY created_at DESC
         LIMIT 25
       `,

@@ -47,6 +47,7 @@ const TEST_CUSTOMER = {
 
 const children = [];
 let partnerUserId = null;
+let secondPartnerUserId = null;
 let customerUserId = null;
 
 function startNextApp(appDir, port) {
@@ -88,14 +89,16 @@ function extractCookie(res, name) {
 
 async function cleanup() {
   const sql = getSql();
-  if (partnerUserId) {
-    await sql`DELETE FROM notif.push_subscriptions WHERE user_id = ${partnerUserId}::uuid`.catch(() => null);
-    await sql`DELETE FROM notif.messages WHERE user_id = ${partnerUserId}::uuid`.catch(() => null);
-    await sql`DELETE FROM finance.wallet_accounts WHERE owner_id = ${partnerUserId}::uuid`.catch(() => null);
-    await sql`DELETE FROM operator.profiles WHERE user_id = ${partnerUserId}::uuid`.catch(() => null);
-    await sql`DELETE FROM auth.users WHERE id = ${partnerUserId}::uuid`.catch(() => null);
+  for (const uid of [partnerUserId, secondPartnerUserId].filter(Boolean)) {
+    await sql`DELETE FROM safety.trusted_contacts WHERE owner_key = ${uid}`.catch(() => null);
+    await sql`DELETE FROM notif.push_subscriptions WHERE user_id = ${uid}::uuid`.catch(() => null);
+    await sql`DELETE FROM notif.messages WHERE user_id = ${uid}::uuid`.catch(() => null);
+    await sql`DELETE FROM finance.wallet_accounts WHERE owner_id = ${uid}::uuid`.catch(() => null);
+    await sql`DELETE FROM operator.profiles WHERE user_id = ${uid}::uuid`.catch(() => null);
+    await sql`DELETE FROM auth.users WHERE id = ${uid}::uuid`.catch(() => null);
   }
   if (customerUserId) {
+    await sql`DELETE FROM safety.trusted_contacts WHERE owner_key = ${customerUserId}`.catch(() => null);
     await sql`DELETE FROM auth.users WHERE id = ${customerUserId}::uuid`.catch(() => null);
   }
 }
@@ -469,6 +472,139 @@ try {
     }),
   });
   assert.equal(dupRes.status, 409, "duplicate plate -> 409");
+
+  console.log("10b. Partner: duplicate phone/username rejected without overwriting current operator");
+  const dupPhoneRes = await fetch(`${partUrl}/api/partner/register`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      adminUsername: "admin504",
+      adminPassword: "Admin009@504",
+      username: `${TEST_PARTNER.username}_new`,
+      password: TEST_PARTNER.password,
+      fullName: "Attempt Overwrite By Phone",
+      phone: TEST_PARTNER.phone,
+      transportType: "BAJAJI",
+      plateNumber: `Z ${stamp.slice(-3)} OV1`,
+      homeKituo: "Michenzani",
+      nationalIdNo: `19910101-${stamp}-00002-12`,
+      licenseNo: `ZN-B-${stamp}`,
+      vehicleModel: "TVS King",
+      vehicleColor: "Yellow",
+      payoutMobileNumber: TEST_PARTNER.payoutMobileNumber,
+    }),
+  });
+  assert.equal(dupPhoneRes.status, 409, "duplicate phone on /api/partner/register -> 409");
+
+  const dupOpsUsernameRes = await fetch(`${admUrl}/api/ops/operators/register`, {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie: admCookie },
+    body: JSON.stringify({
+      username: TEST_PARTNER.username,
+      password: TEST_PARTNER.password,
+      fullName: "Attempt Overwrite By Username",
+      phone: `+2557777${stamp.slice(-5)}`,
+      transportType: "BAJAJI",
+      plateNumber: `Z ${stamp.slice(-3)} OV2`,
+      homeKituo: "Michenzani",
+      nationalIdNo: `19910101-${stamp}-00003-12`,
+      licenseNo: `ZN-C-${stamp}`,
+      vehicleModel: "TVS King",
+      vehicleColor: "Yellow",
+      payoutMobileNumber: `+2557777${stamp.slice(-5)}`,
+    }),
+  });
+  assert.equal(dupOpsUsernameRes.status, 409, "duplicate username on /api/ops/operators/register -> 409");
+
+  console.log("10c. Multi-operator non-overwrite & per-user privacy isolation (Rider vs Driver vs Admin)");
+  const secondDriver = {
+    username: `auth_drv_${stamp}`,
+    password: "DriverPass123!",
+    phone: `+2557766${stamp.slice(-5)}`,
+    fullName: "Auth Flow Test Bajaji Driver",
+    plate: `Z ${stamp.slice(-3)} DRV`,
+  };
+  const regSecondRes = await fetch(`${admUrl}/api/ops/operators/register`, {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie: admCookie },
+    body: JSON.stringify({
+      username: secondDriver.username,
+      password: secondDriver.password,
+      fullName: secondDriver.fullName,
+      phone: secondDriver.phone,
+      transportType: "BAJAJI",
+      plateNumber: secondDriver.plate,
+      homeKituo: "Forodhani",
+      nationalIdNo: `19920202-${stamp}-00004-12`,
+      licenseNo: `ZN-D-${stamp}`,
+      vehicleModel: "Bajaj RE",
+      vehicleColor: "Blue",
+      payoutMobileNumber: secondDriver.phone,
+      helmetVerified: false,
+    }),
+  });
+  const regSecondJson = await regSecondRes.json();
+  assert.equal(regSecondRes.status, 201, `registering 2nd operator -> 201 (got ${regSecondRes.status}: ${JSON.stringify(regSecondJson)})`);
+  secondPartnerUserId = regSecondJson.operator.id;
+  assert.ok(secondPartnerUserId && secondPartnerUserId !== partnerUserId, "second operator gets distinct user id");
+
+  // Both operators remain visible in Admin overview
+  const opsOverviewRes = await fetch(`${admUrl}/api/ops/overview`, { headers: { cookie: admCookie } });
+  assert.equal(opsOverviewRes.status, 200);
+  const opsOverviewJson = await opsOverviewRes.json();
+  const opIds = new Set((opsOverviewJson.operators || []).map((o) => o.id));
+  assert.ok(opIds.has(partnerUserId) && opIds.has(secondPartnerUserId), "Admin sees BOTH registered operators without either disappearing");
+
+  // Rider adds a private trusted contact
+  const addTrustedRes = await fetch(`${partUrl}/api/partner/safety/trusted-contacts`, {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie: partCookie },
+    body: JSON.stringify({
+      contactName: "Private Rider Kin",
+      contactPhone: "+255771112233",
+      relationship: "Family",
+      autoShareTrips: true,
+    }),
+  });
+  assert.equal(addTrustedRes.status, 201);
+
+  // Driver logs in and must ONLY see own profile/notifications/trusted-contacts
+  const drvLoginRes = await fetch(`${partUrl}/api/partner/auth/login`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ username: secondDriver.username, password: secondDriver.password }),
+  });
+  assert.equal(drvLoginRes.status, 200);
+  const drvCookie = extractCookie(drvLoginRes, "goboda_partner_session");
+  assert.ok(drvCookie);
+
+  const drvStateJson = await (await fetch(`${partUrl}/api/partner/state`, { headers: { cookie: drvCookie } })).json();
+  assert.equal(drvStateJson.profile.plateNumber, secondDriver.plate);
+  assert.notEqual(drvStateJson.profile.plateNumber, TEST_PARTNER.plate);
+
+  const drvNotifsJson = await (await fetch(`${partUrl}/api/partner/notifications`, { headers: { cookie: drvCookie } })).json();
+  const leakedNotif = (drvNotifsJson.notifications || []).find(
+    (n) => n.eventSubject === "partner.test_push" && String(n.body || "").includes(TEST_PARTNER.fullName)
+  );
+  assert.equal(leakedNotif, undefined, "Driver must not see Rider's personal push notification");
+
+  const drvTrustedJson = await (await fetch(`${partUrl}/api/partner/safety/trusted-contacts`, { headers: { cookie: drvCookie } })).json();
+  assert.equal((drvTrustedJson.contacts || []).length, 0, "Driver sees 0 trusted contacts (not Rider's contacts)");
+
+  // UUID IDOR blocked when unauthenticated
+  const idorContacts = await (await fetch(`${partUrl}/api/partner/safety/trusted-contacts?ownerKey=${partnerUserId}`)).json();
+  assert.equal((idorContacts.contacts || []).length, 0, "Unauthenticated UUID lookup on trusted-contacts returns empty");
+
+  // Fellow role blocked from Admin overview & password-protected phone login
+  const fellowOpsRes = await fetch(`${admUrl}/api/ops/overview`, { headers: { cookie: drvCookie } });
+  assert.equal(fellowOpsRes.status, 401, "Fellow operator cookie cannot access /api/ops/overview");
+
+  const phoneHijackRes = await fetch(`${partUrl}/api/partner/auth`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ phone: TEST_PARTNER.phone, name: "Hijacker", transportType: "BODABODA" }),
+  });
+  assert.equal(phoneHijackRes.status, 403, "Phone-only /api/partner/auth cannot hijack a password-registered operator");
 
   /* ================= CUSTOMER ================= */
   console.log("\n11. Customer: unauthenticated gating");

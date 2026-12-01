@@ -45,6 +45,25 @@ export async function POST(request: Request) {
 
   try {
     const sql = getSql(process.env.DATABASE_URL ?? process.env.PARTNER_DATABASE_URL);
+    const existingPlateOwners = (await sql`
+      SELECT user_id AS "userId"
+      FROM operator.profiles
+      WHERE UPPER(REPLACE(plate_number, ' ', '')) =
+            UPPER(REPLACE(${plate}, ' ', ''))
+        AND user_id <> ${auth.partner.id}::uuid
+      LIMIT 1
+    `) as Array<{ userId: string }>;
+
+    if (existingPlateOwners[0]) {
+      return NextResponse.json(
+        {
+          error: "PLATE_ALREADY_REGISTERED",
+          message: `Plate ${plate} is already registered to another rider/driver.`,
+        },
+        { status: 409 }
+      );
+    }
+
     const rows = await sql`
       INSERT INTO operator.profiles (
         user_id, transport_type, operator_title, full_name, phone, home_kituo,

@@ -67,6 +67,14 @@ export async function POST(request: Request) {
     const sql = getSql(process.env.DATABASE_URL ?? process.env.PARTNER_DATABASE_URL);
 
     if (d.id) {
+      const broadcastSegments =
+        auth.partner.role === "BAJAJI_DRIVER"
+          ? ["ops.broadcast.all_operators", "ops.broadcast.bajaji_drivers"]
+          : [
+              "ops.broadcast.all_operators",
+              "ops.broadcast.bodaboda_riders",
+              "ops.broadcast.stone_town_riders",
+            ];
       await sql`
           UPDATE notif.messages
           SET payload = jsonb_set(
@@ -81,6 +89,11 @@ export async function POST(request: Request) {
             true
           )
           WHERE id = ${d.id}::uuid
+            AND (
+              user_id = ${operatorId}::uuid
+              OR (user_id IS NULL AND phone = ${auth.partner.phone})
+              OR (user_id IS NULL AND event_subject = ANY(${broadcastSegments}::text[]))
+            )
         `;
     } else if (d.all) {
       const snapshot = await buildPartnerRealtimeSnapshot(auth.partner);

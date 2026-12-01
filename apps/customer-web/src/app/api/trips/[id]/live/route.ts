@@ -1,9 +1,13 @@
 import { NextResponse } from "next/server";
 import { getSql } from "@goboda/db";
+import { verifyCustomerRequest } from "@/lib/customer-auth";
 
 export const dynamic = "force-dynamic";
 
-export async function GET(_request: Request, context: { params: Promise<{ id: string }> }) {
+export async function GET(request: Request, context: { params: Promise<{ id: string }> }) {
+  const auth = await verifyCustomerRequest(request);
+  if (!auth.ok) return auth.response;
+
   const { id } = await context.params;
   try {
     const sql = getSql(process.env.ADMIN_DATABASE_URL ?? process.env.PARTNER_DATABASE_URL ?? process.env.DATABASE_URL);
@@ -17,6 +21,7 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
              t.updated_at AS "updatedAt"
       FROM trip.trips t
       WHERE t.id = ${id}::uuid
+        AND t.customer_id = ${auth.customer.id}::uuid
       LIMIT 1
     ` as Array<Record<string, unknown>>;
     const trip = rows[0];

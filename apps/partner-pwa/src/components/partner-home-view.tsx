@@ -142,6 +142,7 @@ function PartnerHomeContent({
   locale,
   nightMode,
   partnerName,
+  partnerPhone,
   partnerTransportType,
   partnerIsOnline,
   partnerPlateNumber,
@@ -151,6 +152,7 @@ function PartnerHomeContent({
   locale: "sw" | "en";
   nightMode: boolean;
   partnerName?: string;
+  partnerPhone?: string;
   partnerTransportType?: TransportType;
   partnerIsOnline?: boolean;
   partnerPlateNumber?: string;
@@ -199,16 +201,14 @@ function PartnerHomeContent({
   const [sosCode, setSosCode] = React.useState<string | null>(null);
   const [customerRating, setCustomerRating] = React.useState(5);
 
-  // Multi-step Mobile Camera KYC Onboarding state
-  const [kycName, setKycName] = React.useState(partnerName ?? "Hassan Ali");
-  const [kycPlate, setKycPlate] = React.useState(
-    partnerPlateNumber ?? "Z 104 AAB"
+  // Multi-step Mobile Camera KYC Onboarding state (hydrated from the authenticated operator only)
+  const [kycName, setKycName] = React.useState(partnerName ?? "");
+  const [kycPlate, setKycPlate] = React.useState(partnerPlateNumber ?? "");
+  const [kycKituo, setKycKituo] = React.useState(partnerKituo ?? "");
+  const [kycLicense, setKycLicense] = React.useState("");
+  const [kycPayoutPhone, setKycPayoutPhone] = React.useState(
+    partnerPhone ?? ""
   );
-  const [kycKituo, setKycKituo] = React.useState(
-    partnerKituo ?? "Darajani / Creek Road Stage"
-  );
-  const [kycLicense, setKycLicense] = React.useState("ZN-A-48219");
-  const [kycPayoutPhone, setKycPayoutPhone] = React.useState("+255770123456");
   const [kycDocs, setKycDocs] = React.useState<Record<string, string>>({});
   const [kycSubmitted, setKycSubmitted] = React.useState(false);
 
@@ -1833,6 +1833,7 @@ export function PartnerHomeView(props: {
   page?: "shift" | "earnings" | "kyc";
   locale: "sw" | "en";
   partnerName?: string;
+  partnerPhone?: string;
   partnerTransportType?: TransportType;
   partnerIsOnline?: boolean;
   partnerPlateNumber?: string;

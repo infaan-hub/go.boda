@@ -10,6 +10,9 @@ export const dynamic = "force-dynamic";
 
 const MAX_TRUSTED_CONTACTS = 3;
 
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 const addContactSchema = z.object({
   ownerKey: z.string().trim().min(4).max(120).optional(),
   contactName: z.string().trim().min(2).max(80),
@@ -25,7 +28,13 @@ async function resolveOwnerKey(
   const auth = await verifyCustomerRequest(request);
   if (auth.ok) return auth.customer.id;
   const cleaned = fallbackKey?.trim();
-  return cleaned && cleaned.length >= 4 ? cleaned : null;
+  if (!cleaned || cleaned.length < 4 || UUID_RE.test(cleaned)) return null;
+  const sql = getSql(process.env.DATABASE_URL);
+  const existingUser = (await sql`
+    SELECT 1 FROM auth.users WHERE id::text = ${cleaned} LIMIT 1
+  `) as Array<Record<string, unknown>>;
+  if (existingUser.length > 0) return null;
+  return cleaned;
 }
 
 export async function GET(request: Request) {

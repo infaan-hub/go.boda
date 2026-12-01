@@ -25,6 +25,17 @@ roles with their existing pages and visual styles.
 - `apps/monolith/src/server/gateway` — Shared API security, rate limits, request IDs, and in-process routing.
 - `packages/*` — Shared database, types, UI, i18n, events, and logging code.
 
+## Personal data access
+
+- Customer APIs derive identity from the verified customer session and scope trip
+  history, trip details, and trip actions to that customer; client-supplied IDs
+  are not used to select another account's records.
+- Partner APIs scope profile, notification, and trip history to the signed-in
+  rider or driver. Trip counterpart details are available only for trips
+  assigned to that partner.
+- Admin APIs require an admin session. Public trip tracking is limited to
+  explicitly shared, expiring trip links.
+
 ## Local development
 
 ```sh

@@ -88,47 +88,26 @@ export async function GET(request: Request) {
   const customerId = auth.customer.id;
   try {
     const sql = getSql(process.env.DATABASE_URL ?? process.env.ADMIN_DATABASE_URL ?? process.env.PARTNER_DATABASE_URL);
-    const rows = customerId
-      ? await sql`
-          SELECT
-            id, trip_code AS "tripCode", transport_type AS "transportType",
-            operator_title AS "operatorTitle", status,
-            pickup_lat AS "pickupLat", pickup_lng AS "pickupLng",
-            pickup_label AS "pickupLabel", pickup_snapped AS "pickupSnapped",
-            pickup_snap_gate_name AS "pickupSnapGateName",
-            dropoff_lat AS "dropoffLat", dropoff_lng AS "dropoffLng",
-            dropoff_label AS "dropoffLabel",
-            distance_meters AS "distanceMeters", duration_seconds AS "durationSeconds",
-            payment_method AS "paymentMethod", promo_code AS "promoCode",
-            gross_fare_tzs AS "grossFareTzs", discount_tzs AS "discountTzs",
-            estimated_fare_tzs AS "estimatedFareTzs", final_fare_tzs AS "finalFareTzs",
-            operator_name AS "operatorName", operator_plate AS "operatorPlate",
-            completed_at AS "completedAt",
-            created_at AS "createdAt"
-          FROM trip.trips
-          WHERE customer_id = ${customerId}::uuid
-          ORDER BY created_at DESC
-          LIMIT 30
-        `
-      : await sql`
-          SELECT
-            id, trip_code AS "tripCode", transport_type AS "transportType",
-            operator_title AS "operatorTitle", status,
-            pickup_lat AS "pickupLat", pickup_lng AS "pickupLng",
-            pickup_label AS "pickupLabel", pickup_snapped AS "pickupSnapped",
-            pickup_snap_gate_name AS "pickupSnapGateName",
-            dropoff_lat AS "dropoffLat", dropoff_lng AS "dropoffLng",
-            dropoff_label AS "dropoffLabel",
-            distance_meters AS "distanceMeters", duration_seconds AS "durationSeconds",
-            payment_method AS "paymentMethod", promo_code AS "promoCode",
-            gross_fare_tzs AS "grossFareTzs", discount_tzs AS "discountTzs",
-            estimated_fare_tzs AS "estimatedFareTzs", final_fare_tzs AS "finalFareTzs",
-            operator_name AS "operatorName", operator_plate AS "operatorPlate",
-            completed_at AS "completedAt", created_at AS "createdAt"
-          FROM trip.trips
-          ORDER BY created_at DESC
-          LIMIT 15
-        `;
+    const rows = await sql`
+      SELECT
+        id, trip_code AS "tripCode", transport_type AS "transportType",
+        operator_title AS "operatorTitle", status,
+        pickup_lat AS "pickupLat", pickup_lng AS "pickupLng",
+        pickup_label AS "pickupLabel", pickup_snapped AS "pickupSnapped",
+        pickup_snap_gate_name AS "pickupSnapGateName",
+        dropoff_lat AS "dropoffLat", dropoff_lng AS "dropoffLng",
+        dropoff_label AS "dropoffLabel",
+        distance_meters AS "distanceMeters", duration_seconds AS "durationSeconds",
+        payment_method AS "paymentMethod", promo_code AS "promoCode",
+        gross_fare_tzs AS "grossFareTzs", discount_tzs AS "discountTzs",
+        estimated_fare_tzs AS "estimatedFareTzs", final_fare_tzs AS "finalFareTzs",
+        operator_name AS "operatorName", operator_plate AS "operatorPlate",
+        completed_at AS "completedAt", created_at AS "createdAt"
+      FROM trip.trips
+      WHERE customer_id = ${customerId}::uuid
+      ORDER BY created_at DESC
+      LIMIT 30
+    `;
     return NextResponse.json({ count: rows.length, trips: rows });
   } catch (err) {
     return NextResponse.json(

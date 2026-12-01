@@ -19,6 +19,7 @@ export interface PartnerPageData {
   locale: "sw" | "en";
   partnerId: string;
   partnerName: string;
+  partnerPhone: string;
   partnerRole: "BODABODA_RIDER" | "BAJAJI_DRIVER";
   partnerTransportType: TransportType;
   partnerIsOnline: boolean;
@@ -79,6 +80,7 @@ export async function requirePartnerPageData(
     locale,
     partnerId: partner.id,
     partnerName: partner.name,
+    partnerPhone: partner.phone,
     partnerRole: assignedRole,
     partnerTransportType: assignedTransportType,
     partnerIsOnline: Boolean(profile?.isOnline),

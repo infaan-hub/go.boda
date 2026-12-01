@@ -13,6 +13,7 @@ export default async function PartnerKycPage({
       page="kyc"
       locale={data.locale}
       partnerName={data.partnerName}
+      partnerPhone={data.partnerPhone}
       partnerTransportType={data.partnerTransportType}
       partnerIsOnline={data.partnerIsOnline}
       partnerPlateNumber={data.partnerPlateNumber}

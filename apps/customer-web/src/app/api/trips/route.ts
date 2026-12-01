@@ -1,7 +1,8 @@
-import { randomInt, randomUUID } from "node:crypto";
+import { randomInt } from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getSql } from "@goboda/db";
+import { verifyCustomerRequest } from "@/lib/customer-auth";
 import { emitCustomerRealtimeEvent } from "@/lib/customer-realtime";
 import {
   DEFAULT_TARIFFS_TZS,
@@ -21,7 +22,6 @@ const stopSchema = z.object({
 });
 
 const createTripSchema = z.object({
-  customerId: z.string().uuid().optional(),
   transportType: transportTypeSchema,
   pickup: z.object({
     lat: z.number().min(-90).max(90),
@@ -40,51 +40,32 @@ const createTripSchema = z.object({
 });
 
 export async function GET(request: Request) {
-  const { searchParams } = new URL(request.url);
-  const customerId = searchParams.get("customerId");
+  const auth = await verifyCustomerRequest(request);
+  if (!auth.ok) return auth.response;
+
   try {
     const sql = getSql(process.env.ADMIN_DATABASE_URL ?? process.env.PARTNER_DATABASE_URL ?? process.env.DATABASE_URL);
-    const rows = customerId
-      ? await sql`
-          SELECT
-            id, trip_code AS "tripCode", transport_type AS "transportType",
-            operator_title AS "operatorTitle", status,
-            pickup_lat AS "pickupLat", pickup_lng AS "pickupLng",
-            pickup_label AS "pickupLabel", pickup_snapped AS "pickupSnapped",
-            pickup_snap_gate_name AS "pickupSnapGateName",
-            dropoff_lat AS "dropoffLat", dropoff_lng AS "dropoffLng",
-            dropoff_label AS "dropoffLabel",
-            distance_meters AS "distanceMeters", duration_seconds AS "durationSeconds",
-            payment_method AS "paymentMethod", promo_code AS "promoCode",
-            gross_fare_tzs AS "grossFareTzs", discount_tzs AS "discountTzs",
-            estimated_fare_tzs AS "estimatedFareTzs", final_fare_tzs AS "finalFareTzs",
-            operator_name AS "operatorName", operator_plate AS "operatorPlate",
-            start_pin AS "startPin", completed_at AS "completedAt",
-            created_at AS "createdAt"
-          FROM trip.trips
-          WHERE customer_id = ${customerId}::uuid
-          ORDER BY created_at DESC
-          LIMIT 30
-        `
-      : await sql`
-          SELECT
-            id, trip_code AS "tripCode", transport_type AS "transportType",
-            operator_title AS "operatorTitle", status,
-            pickup_lat AS "pickupLat", pickup_lng AS "pickupLng",
-            pickup_label AS "pickupLabel", pickup_snapped AS "pickupSnapped",
-            pickup_snap_gate_name AS "pickupSnapGateName",
-            dropoff_lat AS "dropoffLat", dropoff_lng AS "dropoffLng",
-            dropoff_label AS "dropoffLabel",
-            distance_meters AS "distanceMeters", duration_seconds AS "durationSeconds",
-            payment_method AS "paymentMethod", promo_code AS "promoCode",
-            gross_fare_tzs AS "grossFareTzs", discount_tzs AS "discountTzs",
-            estimated_fare_tzs AS "estimatedFareTzs", final_fare_tzs AS "finalFareTzs",
-            operator_name AS "operatorName", operator_plate AS "operatorPlate",
-            completed_at AS "completedAt", created_at AS "createdAt"
-          FROM trip.trips
-          ORDER BY created_at DESC
-          LIMIT 15
-        `;
+    const rows = await sql`
+      SELECT
+        id, trip_code AS "tripCode", transport_type AS "transportType",
+        operator_title AS "operatorTitle", status,
+        pickup_lat AS "pickupLat", pickup_lng AS "pickupLng",
+        pickup_label AS "pickupLabel", pickup_snapped AS "pickupSnapped",
+        pickup_snap_gate_name AS "pickupSnapGateName",
+        dropoff_lat AS "dropoffLat", dropoff_lng AS "dropoffLng",
+        dropoff_label AS "dropoffLabel",
+        distance_meters AS "distanceMeters", duration_seconds AS "durationSeconds",
+        payment_method AS "paymentMethod", promo_code AS "promoCode",
+        gross_fare_tzs AS "grossFareTzs", discount_tzs AS "discountTzs",
+        estimated_fare_tzs AS "estimatedFareTzs", final_fare_tzs AS "finalFareTzs",
+        operator_name AS "operatorName", operator_plate AS "operatorPlate",
+        start_pin AS "startPin", completed_at AS "completedAt",
+        created_at AS "createdAt"
+      FROM trip.trips
+      WHERE customer_id = ${auth.customer.id}::uuid
+      ORDER BY created_at DESC
+      LIMIT 30
+    `;
     return NextResponse.json({ count: rows.length, trips: rows });
   } catch (err) {
     return NextResponse.json(
@@ -95,6 +76,9 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const auth = await verifyCustomerRequest(request);
+  if (!auth.ok) return auth.response;
+
   const body = await request.json().catch(() => null);
   const parsed = createTripSchema.safeParse(body);
   if (!parsed.success) {
@@ -243,7 +227,7 @@ export async function POST(request: Request) {
     const operatorNetTzs = Math.max(0, grossFareTzs - commissionTzs);
     const tripCode = `GB-${randomInt(100000, 999999)}`;
     const startPin = String(randomInt(1000, 9999));
-    const customerId = d.customerId ?? randomUUID();
+    const customerId = auth.customer.id;
     const operatorTitle = getOperatorTitle(d.transportType);
 
     // 3. Persist real Trip in trip.trips
