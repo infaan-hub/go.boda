@@ -23,7 +23,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     return NextResponse.json({ error: "VALIDATION_ERROR", details: parsed.success ? undefined : parsed.error.flatten() }, { status: 400 });
   }
   try {
-    const sql = getSql(process.env.ADMIN_DATABASE_URL ?? process.env.DATABASE_URL);
+    const sql = getSql(process.env.DATABASE_URL ?? process.env.ADMIN_DATABASE_URL);
     const profiles = await sql`
       UPDATE operator.profiles SET
         full_name = COALESCE(${parsed.data.fullName ?? null}, full_name),
@@ -62,7 +62,7 @@ export async function DELETE(request: Request, context: { params: Promise<{ id: 
   if (!auth.ok) return auth.response;
   const { id } = await context.params;
   try {
-    const sql = getSql(process.env.ADMIN_DATABASE_URL ?? process.env.DATABASE_URL);
+    const sql = getSql(process.env.DATABASE_URL ?? process.env.ADMIN_DATABASE_URL);
     const rows = await sql`
       UPDATE operator.profiles SET kyc_status = 'SUSPENDED', is_online = FALSE, updated_at = NOW()
       WHERE id = ${id}::uuid

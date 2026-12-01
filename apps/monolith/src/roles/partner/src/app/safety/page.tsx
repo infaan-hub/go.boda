@@ -28,7 +28,7 @@ export default async function PartnerSafetyPage({
   let assignedRole: "BODABODA_RIDER" | "BAJAJI_DRIVER" | undefined = partner?.role;
   if (partner) {
     try {
-      const sql = getSql(process.env.PARTNER_DATABASE_URL ?? process.env.DATABASE_URL);
+    const sql = getSql(process.env.DATABASE_URL ?? process.env.PARTNER_DATABASE_URL);
       const rows = (await sql`
         SELECT transport_type AS "transportType",
                plate_number AS "plateNumber"

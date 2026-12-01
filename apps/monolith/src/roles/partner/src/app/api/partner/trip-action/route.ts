@@ -474,7 +474,7 @@ export async function POST(request: Request) {
 
   try {
     const sql = getSql(
-      process.env.PARTNER_DATABASE_URL ?? process.env.DATABASE_URL
+    process.env.DATABASE_URL ?? process.env.PARTNER_DATABASE_URL
     );
 
     if (d.action === "ACCEPT_OFFER") {

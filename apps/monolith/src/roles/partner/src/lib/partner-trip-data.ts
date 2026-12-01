@@ -159,7 +159,7 @@ const TRIP_COLUMNS = `
 
 function sqlClient() {
   return getSql(
-    process.env.PARTNER_DATABASE_URL ?? process.env.DATABASE_URL
+    process.env.DATABASE_URL ?? process.env.PARTNER_DATABASE_URL
   );
 }
 

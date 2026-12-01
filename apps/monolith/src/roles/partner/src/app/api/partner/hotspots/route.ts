@@ -26,7 +26,7 @@ export async function GET(request: Request) {
   if (!auth.ok) return auth.response;
 
   try {
-    const sql = getSql(process.env.PARTNER_DATABASE_URL ?? process.env.DATABASE_URL);
+    const sql = getSql(process.env.DATABASE_URL ?? process.env.PARTNER_DATABASE_URL);
     const profileRows = (await sql`
       SELECT transport_type AS "transportType", home_kituo AS "homeKituo"
       FROM operator.profiles

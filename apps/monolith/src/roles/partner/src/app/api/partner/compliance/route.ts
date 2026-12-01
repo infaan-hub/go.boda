@@ -45,7 +45,7 @@ export async function GET(request: Request) {
   if (!auth.ok) return auth.response;
 
   try {
-    const sql = getSql(process.env.PARTNER_DATABASE_URL ?? process.env.DATABASE_URL);
+    const sql = getSql(process.env.DATABASE_URL ?? process.env.PARTNER_DATABASE_URL);
     const rows = (await sql`
       SELECT
         id,
@@ -161,7 +161,7 @@ export async function POST(request: Request) {
   }
 
   try {
-    const sql = getSql(process.env.PARTNER_DATABASE_URL ?? process.env.DATABASE_URL);
+    const sql = getSql(process.env.DATABASE_URL ?? process.env.PARTNER_DATABASE_URL);
     const existing = (await sql`
       SELECT id, transport_type AS "transportType", plate_number AS "plateNumber",
              license_no AS "licenseNo",

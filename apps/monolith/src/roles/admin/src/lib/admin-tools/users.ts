@@ -8,7 +8,7 @@ export async function GET(request: Request) {
   const auth = await verifyAdminRequest(request);
   if (!auth.ok) return auth.response;
   try {
-    const sql = getSql(process.env.ADMIN_DATABASE_URL ?? process.env.DATABASE_URL);
+    const sql = getSql(process.env.DATABASE_URL ?? process.env.ADMIN_DATABASE_URL);
     const users = await sql`
       SELECT id, name, phone, email, username, role, status, language,
              created_at AS "createdAt"

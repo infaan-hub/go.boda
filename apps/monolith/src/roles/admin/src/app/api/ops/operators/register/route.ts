@@ -174,26 +174,24 @@ export async function POST(request: Request) {
   const operatorTitle = getOperatorTitle(d.transportType);
 
   try {
-    const sql = getSql(process.env.ADMIN_DATABASE_URL ?? process.env.DATABASE_URL);
+    // Rider accounts must share the monolith's primary database with trip
+    // dispatch and partner sign-in. ADMIN_DATABASE_URL may be a stale legacy DB.
+    const sql = getSql(process.env.DATABASE_URL ?? process.env.ADMIN_DATABASE_URL);
 
     const existingUsers = (await sql`
-      SELECT id, role
+      SELECT id
       FROM auth.users
       WHERE LOWER(username) = LOWER(${username}) OR phone = ${phone}
       LIMIT 1
-    `) as Array<{ id: string; role: string }>;
+    `) as Array<{ id: string }>;
 
     const existing = existingUsers[0];
-    if (
-      existing &&
-      existing.role !== "BODABODA_RIDER" &&
-      existing.role !== "BAJAJI_DRIVER"
-    ) {
+    if (existing) {
       return NextResponse.json(
         {
-          error: "ACCOUNT_ROLE_CONFLICT",
+          error: "ACCOUNT_ALREADY_EXISTS",
           message:
-            "This username or phone already belongs to a Customer/Admin account.",
+            "This username or phone is already in use. Registration creates a new account and cannot replace an existing user.",
         },
         { status: 409 }
       );
@@ -207,7 +205,7 @@ export async function POST(request: Request) {
       LIMIT 1
     `) as Array<{ userId: string }>;
 
-    if (plateOwners[0] && (!existing || plateOwners[0].userId !== existing.id)) {
+    if (plateOwners[0]) {
       return NextResponse.json(
         {
           error: "PLATE_ALREADY_REGISTERED",
@@ -219,71 +217,40 @@ export async function POST(request: Request) {
 
     const passwordHash = hashPassword(d.password);
 
-    let userId: string;
-    if (existing) {
-      const updated = (await sql`
-        UPDATE auth.users
-        SET
-          username = ${username},
-          password_hash = ${passwordHash},
-          phone = ${phone},
-          name = ${d.fullName},
-          role = ${role},
-          status = 'ACTIVE',
-          updated_at = NOW()
-        WHERE id = ${existing.id}::uuid
-        RETURNING id
-      `) as Array<{ id: string }>;
-      userId = updated[0]!.id;
-    } else {
-      const inserted = (await sql`
+    // Insert the account and operator profile in one statement. A uniqueness or
+    // profile constraint failure rolls both inserts back, so no orphan account
+    // is left behind and existing profile rows are never upserted.
+    const registeredRows = (await sql`
+      WITH new_user AS (
         INSERT INTO auth.users (phone, username, password_hash, name, role, language)
         VALUES (${phone}, ${username}, ${passwordHash}, ${d.fullName}, ${role}, 'sw')
         RETURNING id
-      `) as Array<{ id: string }>;
-      userId = inserted[0]!.id;
-    }
-
-    const profiles = (await sql`
-      INSERT INTO operator.profiles (
+      ), new_profile AS (
+        INSERT INTO operator.profiles (
         user_id, transport_type, operator_title, full_name, phone, home_kituo,
         national_id_no, license_no, license_expiry, plate_number, vehicle_model,
         vehicle_color, insurance_expiry, helmet_verified, payout_mobile_number,
         kyc_status, rejection_reason, approved_by, approved_at
+        )
+        SELECT
+          new_user.id, ${d.transportType}, ${operatorTitle}, ${d.fullName},
+          ${phone}, ${d.homeKituo}, ${d.nationalIdNo}, ${d.licenseNo},
+          ${d.licenseExpiry || null}, ${plate}, ${d.vehicleModel}, ${d.vehicleColor},
+          ${d.insuranceExpiry || null}, ${d.helmetVerified}, ${payoutPhone},
+          'APPROVED', NULL, ${auth.admin.id}::uuid, NOW()
+        FROM new_user
+        RETURNING
+          id, user_id AS "userId", transport_type AS "transportType",
+          operator_title AS "operatorTitle", full_name AS "fullName",
+          phone, home_kituo AS "homeKituo", plate_number AS "plateNumber",
+          kyc_status AS "kycStatus", helmet_verified AS "helmetVerified"
       )
-      VALUES (
-        ${userId}::uuid, ${d.transportType}, ${operatorTitle}, ${d.fullName},
-        ${phone}, ${d.homeKituo}, ${d.nationalIdNo}, ${d.licenseNo},
-        ${d.licenseExpiry || null}, ${plate}, ${d.vehicleModel}, ${d.vehicleColor},
-        ${d.insuranceExpiry || null}, ${d.helmetVerified}, ${payoutPhone},
-        'APPROVED', NULL, ${auth.admin.id}::uuid, NOW()
-      )
-      ON CONFLICT (user_id) DO UPDATE SET
-        transport_type = EXCLUDED.transport_type,
-        operator_title = EXCLUDED.operator_title,
-        full_name = EXCLUDED.full_name,
-        phone = EXCLUDED.phone,
-        home_kituo = EXCLUDED.home_kituo,
-        national_id_no = EXCLUDED.national_id_no,
-        license_no = EXCLUDED.license_no,
-        license_expiry = EXCLUDED.license_expiry,
-        plate_number = EXCLUDED.plate_number,
-        vehicle_model = EXCLUDED.vehicle_model,
-        vehicle_color = EXCLUDED.vehicle_color,
-        insurance_expiry = EXCLUDED.insurance_expiry,
-        helmet_verified = EXCLUDED.helmet_verified,
-        payout_mobile_number = EXCLUDED.payout_mobile_number,
-        kyc_status = 'APPROVED',
-        rejection_reason = NULL,
-        approved_by = EXCLUDED.approved_by,
-        approved_at = NOW(),
-        updated_at = NOW()
-      RETURNING
-        id, user_id AS "userId", transport_type AS "transportType",
-        operator_title AS "operatorTitle", full_name AS "fullName",
-        phone, home_kituo AS "homeKituo", plate_number AS "plateNumber",
-        kyc_status AS "kycStatus", helmet_verified AS "helmetVerified"
+      SELECT new_user.id AS "accountId", new_profile.*
+      FROM new_user CROSS JOIN new_profile
     `) as Array<Record<string, unknown>>;
+    const created = registeredRows[0];
+    if (!created) throw new Error("The operator account could not be created.");
+    const userId = String(created.accountId);
 
     try {
       await sql`
@@ -308,11 +275,26 @@ export async function POST(request: Request) {
           role,
           transportType: d.transportType,
         },
-        profile: profiles[0] ?? null,
+        profile: created,
       },
       { status: 201 }
     );
   } catch (err) {
+    if (
+      err &&
+      typeof err === "object" &&
+      "code" in err &&
+      err.code === "23505"
+    ) {
+      return NextResponse.json(
+        {
+          error: "DUPLICATE_OPERATOR_DETAILS",
+          message:
+            "A user with this username or phone, or a vehicle with this plate, is already registered. Existing accounts were left unchanged.",
+        },
+        { status: 409 }
+      );
+    }
     return NextResponse.json(
       {
         error: "RIDER_REGISTRATION_FAILED",

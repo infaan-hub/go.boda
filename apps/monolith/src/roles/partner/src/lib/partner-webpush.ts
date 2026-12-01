@@ -184,7 +184,7 @@ export async function deliverWebPushToSegment(
     | "ALL_CUSTOMERS",
   payload: WebPushPayload
 ): Promise<WebPushDeliveryResult> {
-  const sql = getSql(process.env.PARTNER_DATABASE_URL ?? process.env.DATABASE_URL);
+    const sql = getSql(process.env.DATABASE_URL ?? process.env.PARTNER_DATABASE_URL);
   let subs: PushSubRow[] = [];
 
   if (segment === "BODABODA_RIDERS") {

@@ -28,7 +28,7 @@ export async function PATCH(
     return NextResponse.json({ error: "CANNOT_CHANGE_OWN_ADMIN_ROLE" }, { status: 400 });
   }
   try {
-    const sql = getSql(process.env.ADMIN_DATABASE_URL ?? process.env.DATABASE_URL);
+    const sql = getSql(process.env.DATABASE_URL ?? process.env.ADMIN_DATABASE_URL);
     const rows = await sql`
       UPDATE auth.users SET
         name = COALESCE(${parsed.data.name ?? null}, name),
@@ -67,7 +67,7 @@ export async function DELETE(
     return NextResponse.json({ error: "CANNOT_DELETE_CURRENT_ADMIN" }, { status: 400 });
   }
   try {
-    const sql = getSql(process.env.ADMIN_DATABASE_URL ?? process.env.DATABASE_URL);
+    const sql = getSql(process.env.DATABASE_URL ?? process.env.ADMIN_DATABASE_URL);
     const rows = await sql`
       UPDATE auth.users SET status = 'SUSPENDED'
       WHERE id = ${id}::uuid

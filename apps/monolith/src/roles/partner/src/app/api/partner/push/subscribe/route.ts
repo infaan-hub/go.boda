@@ -25,7 +25,7 @@ export async function GET(request: Request) {
   if (!auth.ok) return auth.response;
 
   try {
-    const sql = getSql(process.env.PARTNER_DATABASE_URL ?? process.env.DATABASE_URL);
+    const sql = getSql(process.env.DATABASE_URL ?? process.env.PARTNER_DATABASE_URL);
     const rows = (await sql`
       SELECT id, endpoint, user_agent AS "userAgent", updated_at AS "updatedAt"
       FROM notif.push_subscriptions
@@ -63,7 +63,7 @@ export async function POST(request: Request) {
 
   const d = parsed.data;
   try {
-    const sql = getSql(process.env.PARTNER_DATABASE_URL ?? process.env.DATABASE_URL);
+    const sql = getSql(process.env.DATABASE_URL ?? process.env.PARTNER_DATABASE_URL);
     const rows = await sql`
       INSERT INTO notif.push_subscriptions (
         user_id, role, endpoint, p256dh, auth_key, user_agent, active, updated_at
@@ -127,7 +127,7 @@ export async function DELETE(request: Request) {
   const body = (await request.json().catch(() => ({}))) as { endpoint?: string };
 
   try {
-    const sql = getSql(process.env.PARTNER_DATABASE_URL ?? process.env.DATABASE_URL);
+    const sql = getSql(process.env.DATABASE_URL ?? process.env.PARTNER_DATABASE_URL);
     if (body.endpoint) {
       await sql`
         UPDATE notif.push_subscriptions

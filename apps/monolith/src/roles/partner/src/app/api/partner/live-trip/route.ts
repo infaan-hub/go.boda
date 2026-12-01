@@ -141,7 +141,7 @@ export async function GET(request: Request) {
     }
 
     const sql = getSql(
-      process.env.PARTNER_DATABASE_URL ?? process.env.DATABASE_URL
+    process.env.DATABASE_URL ?? process.env.PARTNER_DATABASE_URL
     );
 
     const [positionRows, breadcrumbRows] = await Promise.all([
