@@ -95,16 +95,11 @@ export function BrandLogo({
 }) {
   return (
     <div className="inline-flex items-center gap-2.5">
-      <div
-        className={cn(
-          "flex h-9 w-9 items-center justify-center rounded-full border font-display text-base tracking-wider",
-          dark
-            ? "border-[#F3EEE8]/30 bg-[#F3EEE8] text-[#17645F]"
-            : "border-[#17645F] bg-[#17645F] text-[#F3EEE8]"
-        )}
-      >
-        GB
-      </div>
+      <img
+        src="/logo-square.png"
+        alt="Go.boda logo"
+        className="h-9 w-9 rounded-full border border-[#17645F]/20 object-cover"
+      />
       <div className="leading-none">
         <div
           className={cn(
