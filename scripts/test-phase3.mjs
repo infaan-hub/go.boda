@@ -450,7 +450,7 @@ async function runTests() {
       payload: {
         endpoint: `https://push.example.test/sub/${riderB.user.id}`,
         keys: { p256dh: "BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQ", auth: "tBHItJI5svbpez7KI4CCXg" },
-        userAgent: "Go.boda Partner PWA Test",
+        userAgent: "Go.boda RiderDriver PWA Test",
       },
     });
     assert.equal(subRes.statusCode, 201);

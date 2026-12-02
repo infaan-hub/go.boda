@@ -12,7 +12,7 @@ export async function GET(
   if (!auth.ok) return auth.response;
   const { id } = await context.params;
   try {
-    // Trip creation, dispatch, and partner acceptance all use the monolith DB.
+    // Trip creation, dispatch, and riderDriver acceptance all use the monolith DB.
     // Read from it first so legacy role-specific URLs cannot hide the assignment.
     const sql = getSql(process.env.DATABASE_URL ?? process.env.ADMIN_DATABASE_URL ?? process.env.PARTNER_DATABASE_URL);
     const rows = (await sql`

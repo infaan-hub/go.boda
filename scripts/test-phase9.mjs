@@ -26,11 +26,11 @@ const TEST_ADMIN_REG_PHONE = "+255779000903";
 const TEST_PLATE = "Z 902 P9X";
 const TEST_ADMIN_REG_PLATE = "Z 903 P9R";
 const TEST_TRUSTED_OWNER_CUST = "phase9-cust-owner-test";
-const TEST_TRUSTED_OWNER_PARTNER = "phase9-partner-owner-test";
+const TEST_TRUSTED_OWNER_RIDER_DRIVER = "phase9-riderDriver-owner-test";
 
 const PORTS = {
   customer: 3120,
-  partner: 3120,
+  riderDriver: 3120,
   admin: 3120,
 };
 
@@ -103,7 +103,7 @@ async function cleanup() {
   await sql`DELETE FROM notif.messages WHERE phone IN (${TEST_CUST_PHONE}, ${TEST_RIDER_PHONE})`;
   await sql`
     DELETE FROM safety.trusted_contacts
-    WHERE owner_key IN (${TEST_TRUSTED_OWNER_CUST}, ${TEST_TRUSTED_OWNER_PARTNER})
+    WHERE owner_key IN (${TEST_TRUSTED_OWNER_CUST}, ${TEST_TRUSTED_OWNER_RIDER_DRIVER})
   `;
   if (createdCustomerUserId) {
     await sql`DELETE FROM safety.trusted_contacts WHERE owner_key = ${createdCustomerUserId}`;
@@ -121,6 +121,7 @@ async function cleanup() {
   if (createdRiderUserId) {
     await sql`DELETE FROM location.operator_positions WHERE operator_id = ${createdRiderUserId}::uuid`;
     await sql`DELETE FROM operator.profiles WHERE user_id = ${createdRiderUserId}::uuid`;
+    await sql`DELETE FROM finance.wallet_accounts WHERE owner_id = ${createdRiderUserId}::uuid`;
   }
   await sql`DELETE FROM operator.profiles WHERE plate_number IN (${TEST_PLATE}, ${TEST_ADMIN_REG_PLATE})`;
   await sql`DELETE FROM location.operator_positions WHERE plate_number IN (${TEST_PLATE}, ${TEST_ADMIN_REG_PLATE})`;
@@ -139,13 +140,13 @@ async function runTests() {
   startNextApp("apps/monolith", PORTS.customer);
 
   const custUrl = `http://127.0.0.1:${PORTS.customer}`;
-  const partUrl = `http://127.0.0.1:${PORTS.partner}`;
+  const riderDriverUrl = `http://127.0.0.1:${PORTS.riderDriver}`;
   const admUrl = `http://127.0.0.1:${PORTS.admin}`;
 
   try {
     await Promise.all([
       waitForHttp(`${custUrl}/safety`),
-      waitForHttp(`${partUrl}/safety`),
+      waitForHttp(`${riderDriverUrl}/rider-driver/safety`),
       waitForHttp(`${admUrl}/admin/login`),
     ]);
 
@@ -190,25 +191,46 @@ async function runTests() {
     const customerCookie = extractCookie(custRegRes, "goboda_customer_session");
     assert.ok(customerCookie, "Customer cookie must be set");
 
-    // Sign in test Partner Rider & create KYC profile
-    const partAuthRes = await fetch(`${partUrl}/api/partner/auth`, {
+    // Sign in test RiderDriver Rider & create KYC profile
+    const operatorRegisterRes = await fetch(`${admUrl}/api/ops/operators/register`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: adminCookie },
+      body: JSON.stringify({
+        username: "phase9_test_rider",
+        password: "Phase9RiderPass123!",
+        fullName: "Suleiman Juma",
+        phone: TEST_RIDER_PHONE,
+        transportType: "BODABODA",
+        plateNumber: TEST_PLATE,
+        homeKituo: "Mwanakwerekwe Stage",
+        nationalIdNo: "ZNZ-19930512-9902",
+        licenseNo: "ZN-DL-90200",
+        licenseExpiry: "2029-12-31",
+        vehicleModel: "Boxer BM150",
+        vehicleColor: "Red",
+        insuranceExpiry: "2028-06-30",
+        payoutMobileNumber: TEST_RIDER_PHONE,
+      }),
+    });
+    assert.equal(operatorRegisterRes.status, 201);
+    const registeredOperator = await operatorRegisterRes.json();
+    createdRiderUserId = registeredOperator.rider.id;
+
+    const riderDriverAuthRes = await fetch(`${riderDriverUrl}/api/rider-driver/auth/login`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        phone: TEST_RIDER_PHONE,
-        name: "Suleiman Juma",
-        transportType: "BODABODA",
+        username: "phase9_test_rider",
+        password: "Phase9RiderPass123!",
       }),
     });
-    assert.equal(partAuthRes.status, 200);
-    const partAuthJson = await partAuthRes.json();
-    createdRiderUserId = partAuthJson.partner.id;
-    const partnerCookie = extractCookie(partAuthRes, "goboda_partner_session");
-    assert.ok(partnerCookie);
+    assert.equal(riderDriverAuthRes.status, 200);
+    const riderDriverCookie = extractCookie(riderDriverAuthRes, "goboda_rider_driver_session");
+    assert.ok(riderDriverCookie);
 
-    const kycRes = await fetch(`${partUrl}/api/partner/onboarding`, {
+    const kycRes = await fetch(`${riderDriverUrl}/api/rider-driver/onboarding`, {
       method: "POST",
-      headers: { "content-type": "application/json", cookie: partnerCookie },
+      headers: { "content-type": "application/json", cookie: riderDriverCookie },
       body: JSON.stringify({
         transportType: "BODABODA",
         fullName: "Suleiman Juma",
@@ -544,12 +566,12 @@ async function runTests() {
     console.log("   [PASS] Customer /trips Lost-Item <-> Admin /admin/support/inbox synced end-to-end!");
 
     // -----------------------------------------------------------------------
-    // 5. CUSTOMER & PARTNER /safety + TRUSTED CONTACTS (MAX 3 ENFORCED)
+    // 5. CUSTOMER & RIDER_DRIVER /safety + TRUSTED CONTACTS (MAX 3 ENFORCED)
     // -----------------------------------------------------------------------
-    console.log("5. Verifying /safety on both customer-web & partner-pwa + Max 3 Trusted Contacts...");
+    console.log("5. Verifying customer /safety and rider/driver /rider-driver/safety + Max 3 Trusted Contacts...");
 
     assert.equal((await fetch(`${custUrl}/safety`)).status, 200, "Customer /safety must return 200 OK");
-    assert.equal((await fetch(`${partUrl}/safety`)).status, 200, "Partner /safety must return 200 OK");
+    assert.equal((await fetch(`${riderDriverUrl}/rider-driver/safety`)).status, 200, "Rider/driver safety page must return 200 OK");
 
     // Customer adds 3 Trusted Contacts -> 4th MUST fail 409 MAX_TRUSTED_CONTACTS_REACHED
     const custContactIds = [];
@@ -591,13 +613,13 @@ async function runTests() {
     ).json();
     assert.equal(afterDelCust.count, 2);
 
-    // Partner adds 3 Trusted Contacts -> 4th MUST fail 409 MAX_TRUSTED_CONTACTS_REACHED
+    // RiderDriver adds 3 Trusted Contacts -> 4th MUST fail 409 MAX_TRUSTED_CONTACTS_REACHED
     for (let i = 1; i <= 3; i++) {
-      const addRes = await fetch(`${partUrl}/api/safety/trusted-contacts`, {
+      const addRes = await fetch(`${riderDriverUrl}/api/safety/trusted-contacts`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          ownerKey: TEST_TRUSTED_OWNER_PARTNER,
+          ownerKey: TEST_TRUSTED_OWNER_RIDER_DRIVER,
           ownerRole: "BODABODA_RIDER",
           contactName: `Kituo Contact ${i}`,
           contactPhone: `+25577800020${i}`,
@@ -607,20 +629,20 @@ async function runTests() {
       assert.equal(addRes.status, 201);
     }
 
-    const fourthPart = await fetch(`${partUrl}/api/safety/trusted-contacts`, {
+    const fourthPart = await fetch(`${riderDriverUrl}/api/safety/trusted-contacts`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        ownerKey: TEST_TRUSTED_OWNER_PARTNER,
+        ownerKey: TEST_TRUSTED_OWNER_RIDER_DRIVER,
         ownerRole: "BODABODA_RIDER",
-        contactName: "Fourth Partner Contact Blocked",
+        contactName: "Fourth RiderDriver Contact Blocked",
         contactPhone: "+255778000204",
         relationship: "Family",
       }),
     });
-    assert.equal(fourthPart.status, 409, "4th Partner Trusted Contact MUST fail 409");
+    assert.equal(fourthPart.status, 409, "4th RiderDriver Trusted Contact MUST fail 409");
 
-    console.log("   [PASS] Customer & Partner /safety pages + Max-3 Trusted Contacts CRUD verified!");
+    console.log("   [PASS] Customer & RiderDriver /safety pages + Max-3 Trusted Contacts CRUD verified!");
     console.log("\nALL PHASE 9 (15 SERVICE-MAPPED PAGES & LIVE NEON FLOWS) TESTS PASSED!");
   } finally {
     for (const c of children) {

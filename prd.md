@@ -40,7 +40,7 @@ Rather than copying a generic mainland ride-hailing app, **Go.boda** is designed
 2. **Live Nearby Transport Discovery (Bodaboda or Bajaji):** As soon as a Customer opens Go.boda, `location-service` streams nearby online **Bodabodas** and **Bajajis** around them with real-time ETAs, letting them choose whichever transport fits their trip.
 3. **Stone Town Smart Perimeter Snapping:** Because Stone Town's historic pedestrian alleys restrict motorized access, pins placed inside pedestrian-only zones automatically snap to the nearest drivable perimeter pickup point (e.g., Creek Road, Darajani, Forodhani edge, Malindi, Mnazi Mmoja) and display a short walking path to the Customer.
 4. **Landmark & *Kituo* First Search:** Because many Unguja lanes lack formal street numbers, search prioritizes recognizable Unguja landmarks, markets, beaches, ferry terminal, airport, neighborhoods, and *vituo* (stages), paired with map pin-dropping and quick pickup notes (e.g., *"Near the blue gate"*).
-5. **Zero-Install Web + Lightweight PWA:** Customers can book immediately from any mobile browser (or install `customer-web` as a PWA) without downloading a heavy app-store binary. Riders and Drivers install `partner-pwa` to their home screen (< 5 MB) with 3G/offline resilience, audio chimes, vibration, and Web Push alerts.
+5. **Zero-Install Web + Lightweight PWA:** Customers can book immediately from any mobile browser (or install `customer-web` as a PWA) without downloading a heavy app-store binary. Riders and Drivers install `rider-driver-pwa` to their home screen (< 5 MB) with 3G/offline resilience, audio chimes, vibration, and Web Push alerts.
 6. **Bilingual UI (Kiswahili & English):** Instant 1-tap toggle between natural **Kiswahili** (*Agiza Usafiri*, *Kituo*, *Lipa kwa Pesa Taslimu / Simu*) and **English**.
 7. **Flexible Per-Trip Payments:** Supports **Cash (TZS)** (with a "Change Needed" indicator so Riders/Drivers bring small notes), Tanzanian **Mobile Money** STK Push (Mixx by Yas, M-Pesa, Airtel Money, HaloPesa), and **Card** payments.
 8. **Built-in Safety & Accountability:** Platform-verified Rider & Driver onboarding, mandatory **4-digit Trip Start PIN**, Bodaboda helmet check confirmation, 1-tap **WhatsApp Live Trip Sharing**, and an **SOS Emergency Button**.
@@ -96,7 +96,7 @@ Go.boda is distributed across **3 independent Next.js Web & PWA frontends**, an 
 
 ### Frontend Applications
 1. **`customer-web` (Next.js Web & PWA):** Live nearby Bodaboda & Bajaji map, transport request booking, live tracking, payments, safety tools, and trip history.
-2. **`partner-pwa` (Next.js Rider & Driver PWA):** Adaptive operator portal for **Bodaboda Riders** and **Bajaji Drivers**—onboarding KYC, online/offline toggle, incoming trip requests, navigation handoff, trip PIN verification, and per-trip earnings/wallet payouts.
+2. **`rider-driver-pwa` (Next.js Rider & Driver PWA):** Adaptive operator portal for **Bodaboda Riders** and **Bajaji Drivers**—onboarding KYC, online/offline toggle, incoming trip requests, navigation handoff, trip PIN verification, and per-trip earnings/wallet payouts.
 3. **`admin-web` (Next.js Admin Dashboard):** Desktop-first management console for KYC approval, live Unguja map, dynamic tariffs, financial ledger, and SOS response.
 
 ### Distributed Backend Services (10 Core Microservices + API Gateway)
@@ -155,9 +155,9 @@ Go.boda is distributed across **3 independent Next.js Web & PWA frontends**, an 
 
 ---
 
-### 6.2 Rider & Driver App (`partner-pwa`)
+### 6.2 Rider & Driver App (`rider-driver-pwa`)
 
-The `partner-pwa` app automatically adapts its labels, icon cues, and checklists based on the operator's registered transport type in `operator-service`:
+The `rider-driver-pwa` app automatically adapts its labels, icon cues, and checklists based on the operator's registered transport type in `operator-service`:
 * **Bodaboda Account -> Rider Mode** (displays *Bodaboda Rider*, helmet checklist, 1-passenger limit).
 * **Bajaji Account -> Driver Mode** (displays *Bajaji Driver*, 3-passenger & luggage guidance).
 
@@ -250,8 +250,8 @@ $$\text{Estimated Fare} = \max\Big(\text{Min Fare},\; \big(\text{Base Fare} + (\
 | **Maps & Routing** | **MapLibre GL JS + OpenStreetMap** + **OSRM / Mapbox Directions** | Protects unit economics on 1,500–5,000 TZS fares. |
 | **Payments & Messaging** | **AzamPay / Selcom / ClickPesa** + **Stripe / Flutterwave** + **WhatsApp Cloud API / Africa's Talking** + **VAPID Web Push** | Full local Tanzanian Mobile Money + Card + reliable OTP/Push coverage. |
 
-> **PWA Background GPS Note (`partner-pwa`):**
-> Mobile browsers throttle background JavaScript timers when minimized. For Release 1, `partner-pwa` uses **Screen Wake Lock**, **Web Push Notifications** (`notification-service`), and standalone Home Screen mode. In Post-MVP, the exact same Next.js `partner-pwa` can be wrapped in a thin **Capacitor Android shell** for uninterrupted background GPS.
+> **PWA Background GPS Note (`rider-driver-pwa`):**
+> Mobile browsers throttle background JavaScript timers when minimized. For Release 1, `rider-driver-pwa` uses **Screen Wake Lock**, **Web Push Notifications** (`notification-service`), and standalone Home Screen mode. In Post-MVP, the exact same Next.js `rider-driver-pwa` can be wrapped in a thin **Capacitor Android shell** for uninterrupted background GPS.
 
 ---
 
@@ -287,5 +287,5 @@ $$\text{Estimated Fare} = \max\Big(\text{Min Fare},\; \big(\text{Base Fare} + (\
 | **Microservice operational overhead** | Slower local dev or deployment complexity | Use pnpm + Turborepo shared packages, unified Docker Compose for local dev, and standard service template (Fastify + Prisma + Pino). |
 | **Initial supply density on Unguja** | Long wait times outside Urban West | Focus MVP pilot on Stone Town, Urban West, Airport & Ferry corridor; onboard *vituo* cohorts with 0% introductory commission. |
 | **Cash trip commission leakage** | Negative float balances unpaid | Enforce `-5,000 TZS` float limit via `wallet.float_blocked` event with 1-tap Mobile Money top-up and automatic offset from digital earnings. |
-| **PWA background GPS throttling** | Missed offers when screen locks | Screen Wake Lock + Web Push wakeups + chimes in MVP; wrap `partner-pwa` in Capacitor Android shell in Post-MVP. |
+| **PWA background GPS throttling** | Missed offers when screen locks | Screen Wake Lock + Web Push wakeups + chimes in MVP; wrap `rider-driver-pwa` in Capacitor Android shell in Post-MVP. |
 | **High Map API costs on small fares** | Erodes commission on 1,500–3,000 TZS trips | MapLibre GL + OSM tiles + OSRM routing + Redis-cached Unguja landmarks in `geo-zone-service`. |

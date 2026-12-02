@@ -2,7 +2,7 @@
 
 > **Document Version:** 2.0 (Microservices Edition)  
 > **Companion Documents:** [prd.md](file:///E:/Go.boda/prd.md) | [architecture.md](file:///E:/Go.boda/architecture.md) | [implementation.md](file:///E:/Go.boda/implementation.md)  
-> **Current architecture:** Customer (`/`), Admin (`/admin/*`), Partner (`/partner/*`), and all API domains run in one Next.js monolith and one Vercel project. References below to a “service” describe an in-process domain module, not a separately deployed app. See [architecture.md](./architecture.md) for the active deployment layout.
+> **Current architecture:** Customer (`/`), Admin (`/admin/*`), and rider/driver (`/rider-driver/*`) surfaces, plus all API domains, run in one Next.js monolith and one Vercel project. References below to a “service” describe an in-process domain module, not a separately deployed app. See [architecture.md](./architecture.md) for the active deployment layout.
 >
 > **Scope:** Role flows, trip state machine, domain interactions, per-trip settlement, and recovery cases for **Go.boda** (Unguja Island).
 
@@ -11,15 +11,15 @@
 ## 1. Canonical Roles & Microservice Ecosystem Overview
 
 * **Customer** (`customer-web`): Views nearby Bodabodas and Bajajis on Unguja Island and requests either transport type.
-* **Rider** (`partner-pwa` — Bodaboda mode): Verified Bodaboda operator fulfilling `Go.boda` trips and earning per trip.
-* **Driver** (`partner-pwa` — Bajaji mode): Verified Bajaji operator fulfilling `Go.bajaji` trips and earning per trip.
+* **Rider** (`rider-driver-pwa` — Bodaboda mode): Verified Bodaboda operator fulfilling `Go.boda` trips and earning per trip.
+* **Driver** (`rider-driver-pwa` — Bajaji mode): Verified Bajaji operator fulfilling `Go.bajaji` trips and earning per trip.
 * **Admin** (`admin-web`): Operations team managing KYC, Unguja zones/tariffs, live safety alerts, and financial ledgers.
 
 ```mermaid
 flowchart LR
     subgraph Apps["Next.js Web & PWA Apps"]
         CW["customer-web"]
-        PP["partner-pwa (Riders & Drivers)"]
+        PP["rider-driver-pwa (Riders & Drivers)"]
         AW["admin-web"]
     end
 
@@ -228,11 +228,11 @@ flowchart TD
 
 ---
 
-## 5. Rider (Bodaboda) & Driver (Bajaji) PWA Flow (`apps/partner-pwa`)
+## 5. Rider (Bodaboda) & Driver (Bajaji) PWA Flow (`apps/rider-driver-pwa`)
 
 ```mermaid
 flowchart TD
-    PStart(["Open Go.boda Partner PWA (partner-pwa)"]) --> PAuth["Sign In via Phone OTP (auth-service)"]
+    PStart(["Open Go.boda Rider/Driver PWA (rider-driver-pwa)"]) --> PAuth["Sign in with username and password"]
     PAuth --> KYCStatus{"operator-service Verification Status?"}
 
     KYCStatus -->|New / Rejected| RoleSelect["Choose Role: Bodaboda Rider OR Bajaji Driver"]
@@ -273,7 +273,7 @@ flowchart TD
     RateCust --> Online
 ```
 
-### `apps/partner-pwa` Route Map
+### `apps/rider-driver-pwa` Route Map
 | Route | Screen | Backing Microservices (via `api-gateway`) |
 | :--- | :--- | :--- |
 | `/[locale]/onboarding` | Multi-Step Rider/Driver KYC | `operator-service`, `auth-service` |
@@ -339,7 +339,7 @@ flowchart TD
 | **Request outside Unguja (Pemba / Mainland)** | `geo-zone-service` | PostGIS `ST_Contains` fails immediately; returns clear Unguja-only message before creating a trip. |
 | **Pin inside Stone Town pedestrian alley** | `geo-zone-service` | Snaps to closest perimeter `SnapPoint`, returns walking time to Customer and exact gate name to Rider/Driver. |
 | **No Bodabodas nearby, but Bajajis are nearby** | `dispatch-service`, `location-service` | Suggests 1-tap switch to Bajaji (or vice versa) with live ETA. |
-| **Cellular 3G drop mid-trip** | `customer-web`, `partner-pwa`, `location-service` | PWAs persist active trip state in IndexedDB and reconnect WebSockets automatically with GPS sync. |
+| **Cellular 3G drop mid-trip** | `customer-web`, `rider-driver-pwa`, `location-service` | PWAs persist active trip state in IndexedDB and reconnect WebSockets automatically with GPS sync. |
 | **Mobile Money STK Push fails/times out** | `payment-wallet-service`, `trip-service` | Emits `payment.failed`; offers 1-tap Retry or mutual confirmation to settle in Cash (TZS). |
 | **Two Riders/Drivers tap Accept at once** | `dispatch-service` | Redis atomic lock (`SET NX`) awards trip to first caller; second immediately receives *"Trip already taken"*. |
 | **Rider/Driver cancels after accepting** | `trip-service`, `dispatch-service` | Emits `trip.cancelled_by_operator`; `dispatch-service` auto-requeues next closest Rider/Driver seamlessly. |

@@ -1,0 +1,25 @@
+{
+  "name": "Go.boda RiderDriver — Riders & Drivers",
+  "short_name": "Go.boda RiderDriver",
+  "description": "Receive nearby Unguja Bodaboda Rider & Bajaji Driver trip requests and get paid per trip.",
+  "start_url": "/rider-driver/shift",
+  "scope": "/rider-driver/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#F3EEE8",
+  "theme_color": "#17645F",
+  "icons": [
+    {
+      "src": "/rider-driver/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/rider-driver/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -5,7 +5,7 @@ import { verifyCustomerRequest } from "@/lib/customer-auth";
 import {
   getVapidPublicKey,
   isWebPushConfigured,
-} from "@partner/lib/partner-webpush";
+} from "@rider-driver/lib/rider-driver-webpush";
 
 export const dynamic = "force-dynamic";
 

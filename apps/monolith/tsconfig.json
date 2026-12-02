@@ -24,8 +24,8 @@
       "@admin/*": [
         "./src/roles/admin/src/*"
       ],
-      "@partner/*": [
-        "./src/roles/partner/src/*"
+      "@rider-driver/*": [
+        "./src/roles/rider-driver/src/*"
       ]
     }
   },

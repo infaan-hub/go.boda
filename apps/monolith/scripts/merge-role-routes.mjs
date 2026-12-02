@@ -2,7 +2,7 @@ import { readdir, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 const root = path.resolve("src");
-const roles = ["admin", "partner"];
+const roles = ["admin", "rider-driver"];
 const methods = ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"];
 
 async function files(directory) {
@@ -22,12 +22,12 @@ for (const role of roles) {
     if (relative === "layout.tsx" || relative === "globals.css" || relative === "not-found.tsx") continue;
     if (relative.startsWith("[locale]/")) continue;
     if (role === "admin" && !(relative.startsWith("admin/") || relative.startsWith("api/"))) continue;
-    if (role === "partner" && !(relative.startsWith("partner/") || relative.startsWith("api/") || relative === "safety/page.tsx" || relative === "offline/page.tsx")) continue;
-    if (role === "partner" && relative.startsWith("partner/safety/")) continue;
+    if (role === "rider-driver" && !(relative.startsWith("rider-driver/") || relative.startsWith("api/") || relative === "safety/page.tsx" || relative === "offline/page.tsx")) continue;
+    if (role === "rider-driver" && relative.startsWith("rider-driver/safety/")) continue;
 
     let destination;
-    if (role === "partner" && relative === "safety/page.tsx") destination = path.join(root, "app", "partner", "safety", "page.tsx");
-    else if (role === "partner" && relative === "offline/page.tsx") destination = path.join(root, "app", "partner", "offline", "page.tsx");
+    if (role === "rider-driver" && relative === "safety/page.tsx") destination = path.join(root, "app", "rider-driver", "safety", "page.tsx");
+    else if (role === "rider-driver" && relative === "offline/page.tsx") destination = path.join(root, "app", "rider-driver", "offline", "page.tsx");
     else destination = path.join(root, "app", relative);
     await mkdir(path.dirname(destination), { recursive: true });
     const specifier = `@${role}/app/${relative.replace(/\.tsx?$/, "")}`;

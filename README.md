@@ -1,6 +1,6 @@
 # Go.boda — Unguja Island Bodaboda & Bajaji Platform
 
-**Go.boda** is a modular monolith built for **Unguja Island, Zanzibar**, connecting customers with verified Bodaboda Riders and Bajaji Drivers. Customer, Admin, and Partner keep separate role pages and styles in one Next.js app.
+**Go.boda** is a modular monolith built for **Unguja Island, Zanzibar**, connecting customers with verified Bodaboda riders and Bajaji drivers. Customer, Admin, and rider/driver accounts use separate role pages and styles in one Next.js app.
 
 ## Documentation
 * [prd.md](./prd.md) — Product Requirements Document
@@ -9,7 +9,7 @@
 * [implementation.md](./implementation.md) — Project Scope & Phased Implementation Plan
 
 ## Workspace Layout
-* `apps/monolith` — Customer, Admin, and Partner web/PWA surfaces plus in-process API domains
+* `apps/monolith` — Customer, Admin, and rider/driver web/PWA surfaces plus in-process API domains
 * `packages/*` — Shared database, types, events, i18n, UI, and logging
 * `infra/` — Local PostgreSQL/PostGIS and supporting development infrastructure
 

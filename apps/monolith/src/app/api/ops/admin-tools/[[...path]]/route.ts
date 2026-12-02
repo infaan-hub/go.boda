@@ -1,5 +1,4 @@
 import * as handlers from "@admin/app/api/ops/admin-tools/[[...path]]/route";
-
 export const GET = handlers.GET;
 export const POST = handlers.POST;
 export const PATCH = handlers.PATCH;

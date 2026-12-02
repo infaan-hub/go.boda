@@ -26,7 +26,7 @@ const TEST_PLATE = "Z 802 P8X";
 
 const PORTS = {
   customer: 3110,
-  partner: 3110,
+  riderDriver: 3110,
   admin: 3110,
 };
 
@@ -115,13 +115,13 @@ async function runTests() {
   startNextApp("apps/monolith", PORTS.customer);
 
   const custUrl = `http://127.0.0.1:${PORTS.customer}`;
-  const partUrl = `http://127.0.0.1:${PORTS.partner}`;
+  const riderDriverUrl = `http://127.0.0.1:${PORTS.riderDriver}`;
   const admUrl = `http://127.0.0.1:${PORTS.admin}`;
 
   try {
     await Promise.all([
       waitForHttp(`${custUrl}/en`),
-      waitForHttp(`${partUrl}/sw`),
+      waitForHttp(`${riderDriverUrl}/sw`),
       waitForHttp(`${admUrl}/api/ops/auth/me`),
     ]);
 
@@ -224,29 +224,50 @@ async function runTests() {
     console.log("   [PASS] Admin Auth Gate enforces /admin/login -> /admin/dashboard and all 7 dedicated /admin/* pages");
 
     // -----------------------------------------------------------------------
-    // 2. LIVE CROSS-APP FLOW: PARTNER PWA <-> ADMIN WEB <-> CUSTOMER WEB
+    // 2. LIVE CROSS-APP FLOW: RIDER_DRIVER PWA <-> ADMIN WEB <-> CUSTOMER WEB
     // -----------------------------------------------------------------------
-    console.log("2. Testing real cross-app flow (Partner KYC -> Admin Approve -> Go Online -> Customer Book -> Complete -> Share -> SOS -> Resolve)...");
+    console.log("2. Testing real cross-app flow (RiderDriver KYC -> Admin Approve -> Go Online -> Customer Book -> Complete -> Share -> SOS -> Resolve)...");
 
-    // 2a. Partner signs in & submits real KYC into Neon
-    const partAuthRes = await fetch(`${partUrl}/api/partner/auth`, {
+    // 2a. RiderDriver signs in & submits real KYC into Neon
+    const operatorRegisterRes = await fetch(`${admUrl}/api/ops/operators/register`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: adminCookie },
+      body: JSON.stringify({
+        username: "phase8_test_rider",
+        password: "Phase8RiderPass123!",
+        fullName: "Khamis Vuai",
+        phone: TEST_RIDER_PHONE,
+        transportType: "BODABODA",
+        plateNumber: TEST_PLATE,
+        homeKituo: "Darajani Gate",
+        nationalIdNo: "ZNZ-19920411-8802",
+        licenseNo: "ZN-DL-80200",
+        licenseExpiry: "2029-12-31",
+        vehicleModel: "Boxer BM150",
+        vehicleColor: "Blue",
+        insuranceExpiry: "2028-06-30",
+        payoutMobileNumber: TEST_RIDER_PHONE,
+      }),
+    });
+    assert.equal(operatorRegisterRes.status, 201);
+    const registeredOperator = await operatorRegisterRes.json();
+    createdRiderUserId = registeredOperator.rider.id;
+
+    const riderDriverAuthRes = await fetch(`${riderDriverUrl}/api/rider-driver/auth/login`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        phone: TEST_RIDER_PHONE,
-        name: "Khamis Vuai",
-        transportType: "BODABODA",
+        username: "phase8_test_rider",
+        password: "Phase8RiderPass123!",
       }),
     });
-    assert.equal(partAuthRes.status, 200);
-    const partAuthJson = await partAuthRes.json();
-    createdRiderUserId = partAuthJson.partner.id;
-    const partnerCookie = extractCookie(partAuthRes, "goboda_partner_session");
-    assert.ok(partnerCookie);
+    assert.equal(riderDriverAuthRes.status, 200);
+    const riderDriverCookie = extractCookie(riderDriverAuthRes, "goboda_rider_driver_session");
+    assert.ok(riderDriverCookie);
 
-    const kycRes = await fetch(`${partUrl}/api/partner/onboarding`, {
+    const kycRes = await fetch(`${riderDriverUrl}/api/rider-driver/onboarding`, {
       method: "POST",
-      headers: { "content-type": "application/json", cookie: partnerCookie },
+      headers: { "content-type": "application/json", cookie: riderDriverCookie },
       body: JSON.stringify({
         transportType: "BODABODA",
         fullName: "Khamis Vuai",
@@ -264,9 +285,9 @@ async function runTests() {
     const operatorProfileId = (await kycRes.json()).profile.id;
 
     // Unapproved Rider blocked 403 from going online
-    const blockedOnline = await fetch(`${partUrl}/api/partner/availability`, {
+    const blockedOnline = await fetch(`${riderDriverUrl}/api/rider-driver/availability`, {
       method: "POST",
-      headers: { "content-type": "application/json", cookie: partnerCookie },
+      headers: { "content-type": "application/json", cookie: riderDriverCookie },
       body: JSON.stringify({ isOnline: true, lat: -6.1649, lng: 39.1936 }),
     });
     assert.equal(blockedOnline.status, 403);
@@ -280,16 +301,16 @@ async function runTests() {
     assert.equal(apprRes.status, 200);
 
     // Pemba GPS blocked 422, Darajani Unguja GPS succeeds 200
-    const pembaOnline = await fetch(`${partUrl}/api/partner/availability`, {
+    const pembaOnline = await fetch(`${riderDriverUrl}/api/rider-driver/availability`, {
       method: "POST",
-      headers: { "content-type": "application/json", cookie: partnerCookie },
+      headers: { "content-type": "application/json", cookie: riderDriverCookie },
       body: JSON.stringify({ isOnline: true, lat: -5.2458, lng: 39.7666 }),
     });
     assert.equal(pembaOnline.status, 422);
 
-    const ungujaOnline = await fetch(`${partUrl}/api/partner/availability`, {
+    const ungujaOnline = await fetch(`${riderDriverUrl}/api/rider-driver/availability`, {
       method: "POST",
-      headers: { "content-type": "application/json", cookie: partnerCookie },
+      headers: { "content-type": "application/json", cookie: riderDriverCookie },
       body: JSON.stringify({ isOnline: true, lat: -6.1649, lng: 39.1936 }),
     });
     assert.equal(ungujaOnline.status, 200);
@@ -313,9 +334,9 @@ async function runTests() {
     assert.equal(bookJson.trip.pickupSnapped, true);
     assert.ok(bookJson.offersDispatched >= 1);
 
-    // 2d. Partner sees live offer in /api/partner/state & accepts, arrives, starts with PIN
-    const stateRes = await fetch(`${partUrl}/api/partner/state`, {
-      headers: { cookie: partnerCookie },
+    // 2d. RiderDriver sees live offer in /api/rider-driver/state & accepts, arrives, starts with PIN
+    const stateRes = await fetch(`${riderDriverUrl}/api/rider-driver/state`, {
+      headers: { cookie: riderDriverCookie },
     });
     assert.equal(stateRes.status, 200);
     const stateJson = await stateRes.json();
@@ -324,9 +345,9 @@ async function runTests() {
 
     assert.equal(
       (
-        await fetch(`${partUrl}/api/partner/trip-action`, {
+        await fetch(`${riderDriverUrl}/api/rider-driver/trip-action`, {
           method: "POST",
-          headers: { "content-type": "application/json", cookie: partnerCookie },
+          headers: { "content-type": "application/json", cookie: riderDriverCookie },
           body: JSON.stringify({ action: "ACCEPT_OFFER", offerId: myOffer.id }),
         })
       ).status,
@@ -334,9 +355,9 @@ async function runTests() {
     );
     assert.equal(
       (
-        await fetch(`${partUrl}/api/partner/trip-action`, {
+        await fetch(`${riderDriverUrl}/api/rider-driver/trip-action`, {
           method: "POST",
-          headers: { "content-type": "application/json", cookie: partnerCookie },
+          headers: { "content-type": "application/json", cookie: riderDriverCookie },
           body: JSON.stringify({ action: "ARRIVE", tripId: createdTripId }),
         })
       ).status,
@@ -344,9 +365,9 @@ async function runTests() {
     );
     assert.equal(
       (
-        await fetch(`${partUrl}/api/partner/trip-action`, {
+        await fetch(`${riderDriverUrl}/api/rider-driver/trip-action`, {
           method: "POST",
-          headers: { "content-type": "application/json", cookie: partnerCookie },
+          headers: { "content-type": "application/json", cookie: riderDriverCookie },
           body: JSON.stringify({
             action: "START",
             tripId: createdTripId,
@@ -386,9 +407,9 @@ async function runTests() {
     });
     assert.equal(resolveRes.status, 200);
 
-    const completeRes = await fetch(`${partUrl}/api/partner/trip-action`, {
+    const completeRes = await fetch(`${riderDriverUrl}/api/rider-driver/trip-action`, {
       method: "POST",
-      headers: { "content-type": "application/json", cookie: partnerCookie },
+      headers: { "content-type": "application/json", cookie: riderDriverCookie },
       body: JSON.stringify({ action: "COMPLETE_CASH", tripId: createdTripId }),
     });
     assert.equal(completeRes.status, 200);
@@ -409,7 +430,7 @@ async function runTests() {
     assert.equal(finalOverview.kpis.totalLedgerDriftTzs, 0);
 
     console.log(
-      "   [PASS] Real cross-app Customer <-> Partner <-> Admin persistence & zero-drift Cash settlement PASSED!"
+      "   [PASS] Real cross-app Customer <-> RiderDriver <-> Admin persistence & zero-drift Cash settlement PASSED!"
     );
     console.log("\nALL PHASE 8 ADMIN AUTH GATE & LIVE CROSS-APP TESTS PASSED!");
   } finally {

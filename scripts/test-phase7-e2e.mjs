@@ -153,7 +153,7 @@ async function runTests() {
     }
 
     // Verify all 3 PWA manifests exist & parse as valid JSON
-    for (const appName of ["customer-web", "partner-pwa", "admin-web"]) {
+    for (const appName of ["customer-web", "rider-driver-pwa", "admin-web"]) {
       const mPath = resolve(process.cwd(), "apps", appName, "public", "manifest.webmanifest");
       assert.ok(existsSync(mPath), `Missing manifest.webmanifest in apps/${appName}`);
       const m = JSON.parse(readFileSync(mPath, "utf8"));

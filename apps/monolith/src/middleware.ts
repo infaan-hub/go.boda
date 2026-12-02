@@ -4,7 +4,7 @@ import {
   readCustomerSessionToken,
 } from "./lib/customer-auth";
 import { middleware as adminMiddleware } from "./roles/admin/src/middleware";
-import { middleware as partnerMiddleware } from "./roles/partner/src/middleware";
+import { middleware as riderDriverMiddleware } from "./roles/rider-driver/src/middleware";
 
 function applyLocale(response: NextResponse, lang: string | null): NextResponse {
   if (lang === "sw" || lang === "en") {
@@ -80,11 +80,11 @@ export async function middleware(request: NextRequest) {
   // Shared account shortcuts route each signed-in role to its protected page.
   if (normalizedPath === "/notification" || normalizedPath === "/profile") {
     const isAdmin = Boolean(request.cookies.get("goboda_admin_session")?.value);
-    const isPartner = Boolean(request.cookies.get("goboda_partner_session")?.value);
+    const isRiderDriver = Boolean(request.cookies.get("goboda_rider_driver_session")?.value);
     const destination = isAdmin
       ? `/admin${normalizedPath}`
-      : normalizedPath === "/profile" && isPartner
-        ? "/partner/profile"
+      : normalizedPath === "/profile" && isRiderDriver
+        ? "/rider-driver/profile"
         : null;
     if (destination) {
       const target = request.nextUrl.clone();
@@ -96,8 +96,8 @@ export async function middleware(request: NextRequest) {
   if (pathname === "/admin" || pathname.startsWith("/admin/")) {
     return adminMiddleware(request);
   }
-  if (pathname === "/partner" || pathname.startsWith("/partner/")) {
-    return partnerMiddleware(request);
+  if (pathname === "/rider-driver" || pathname.startsWith("/rider-driver/")) {
+    return riderDriverMiddleware(request);
   }
   return customerMiddleware(request);
 }

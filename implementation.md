@@ -18,7 +18,7 @@ Design, build, and launch **Go.boda** on a distributed microservice architecture
 ### 1.2 In-Scope Deliverables (Release 1 — MVP)
 | Layer / Scope | Included Deliverables |
 | :--- | :--- |
-| **3 Next.js Web & PWA Apps** | `apps/customer-web` (Customers), `apps/partner-pwa` (adaptive Bodaboda Rider & Bajaji Driver PWA), `apps/admin-web` (Operations Dashboard) — all bilingual (`Kiswahili` & `English`). |
+| **3 Next.js Web & PWA Apps** | `apps/customer-web` (Customers), `apps/rider-driver-pwa` (adaptive Bodaboda Rider & Bajaji Driver PWA), `apps/admin-web` (Operations Dashboard) — all bilingual (`Kiswahili` & `English`). |
 | **Edge & Messaging Backbone** | `services/api-gateway` (HTTPS/WSS, JWT, RBAC, rate limiting, tracing) + Event Bus (NATS JetStream / RabbitMQ) + shared `packages/*` (`shared-types`, `events`, `i18n`, `ui`, `logger`). |
 | **10 Distributed Microservices** | `auth-service`, `operator-service`, `geo-zone-service` (PostGIS Unguja + Stone Town snap), `location-service` (WebSocket + Redis Geo nearby fleet), `pricing-service`, `dispatch-service` (expanding radius + atomic Accept lock), `trip-service` (State Machine + 4-digit PIN), `payment-wallet-service` (Cash TZS + Mobile Money STK Push/Payouts + Card + ACID wallets), `notification-service` (VAPID Web Push, WhatsApp, SMS, quick-chat), `safety-service` (SOS + `/track/[shareToken]` + helmet flags). |
 | **Infrastructure & Ops** | Local Docker Compose (isolated Postgres DBs + PostGIS, Redis, Event Bus), individual Dockerfiles per app/service, CI/CD test pipeline, OpenTelemetry structured logging. |
@@ -28,7 +28,7 @@ Design, build, and launch **Go.boda** on a distributed microservice architecture
 * `parcel-service` (`Go.parcel` on-demand package delivery).
 * `fleet-owner-service` (multi-vehicle *Mkataba / Hesabu* owner portal).
 * Scheduled future rides & commuter subscription passes.
-* Native App Store wrapper (Capacitor Android/iOS background-GPS build for `partner-pwa`).
+* Native App Store wrapper (Capacitor Android/iOS background-GPS build for `rider-driver-pwa`).
 
 ---
 
@@ -56,7 +56,7 @@ flowchart LR
     P0["Phase 0: Monorepo, Gateway & Infra (Wk 1)"] --> P1["Phase 1: Auth, Operator & Geo Services (Wk 2-3)"]
     P1 --> P2["Phase 2: Location, Pricing & Map UI (Wk 4)"]
     P2 --> P3["Phase 3: Trip, Dispatch & Notif Services (Wk 5-6)"]
-    P3 --> P4["Phase 4: Customer, Partner & Safety Flows (Wk 7-8)"]
+    P3 --> P4["Phase 4: Customer, Rider/Driver & Safety Flows (Wk 7-8)"]
     P4 --> P5["Phase 5: Payment & Wallet Service (Wk 9)"]
     P5 --> P6["Phase 6: Admin Portal Integration (Wk 10)"]
     P6 --> P7["Phase 7: E2E QA, PWA Hardening & Pilot (Wk 11-12)"]
@@ -78,8 +78,8 @@ flowchart LR
      * `packages/logger` (Pino structured logger with `x-request-id` correlation).
   3. Set up `infra/docker-compose.yml` running PostgreSQL 16 + PostGIS (with `init-dbs.sql` creating isolated databases per service), Redis 7, and NATS JetStream (or RabbitMQ).
   4. Scaffold `services/api-gateway` (port `4000`) with `/healthz`, CORS, rate limiting, and proxy config.
-  5. Scaffold `apps/customer-web` (`:3000`), `apps/partner-pwa` (`:3001`), and `apps/admin-web` (`:3002`) with Serwist PWA manifests and `next-intl` (`/sw`, `/en`).
-* **Exit Criteria:** `pnpm dev` / Docker Compose starts infrastructure, `api-gateway`, and all 3 Next.js apps cleanly; `customer-web` and `partner-pwa` pass PWA install checks.
+  5. Scaffold `apps/customer-web` (`:3000`), `apps/rider-driver-pwa` (`:3001`), and `apps/admin-web` (`:3002`) with Serwist PWA manifests and `next-intl` (`/sw`, `/en`).
+* **Exit Criteria:** `pnpm dev` / Docker Compose starts infrastructure, `api-gateway`, and all 3 Next.js apps cleanly; `customer-web` and `rider-driver-pwa` pass PWA install checks.
 
 ---
 
@@ -135,8 +135,8 @@ flowchart LR
 
 ---
 
-### Phase 4 — Complete Customer, Partner (Rider/Driver) & `safety-service` Flows (Weeks 7–8)
-**Goal:** Finish production-grade mobile-first UX across `customer-web` and `partner-pwa`, backed by a dedicated safety & live-sharing microservice.
+### Phase 4 — Complete Customer, Rider/Driver & `safety-service` Flows (Weeks 7–8)
+**Goal:** Finish production-grade mobile-first UX across `customer-web` and `rider-driver-pwa`, backed by a dedicated safety & live-sharing microservice.
 
 * **Deliverables & Tasks:**
   1. **`services/safety-service` (`:4010`, `safety_db`):**
@@ -146,7 +146,7 @@ flowchart LR
   2. **Complete `apps/customer-web`:**
      * Full booking bottom-sheet (pickup notes, quick chips, Cash change helper, Mobile Money/Card selector).
      * Matching radar, assigned Rider/Driver card (photo, Z-Plate, 4-digit PIN), bilingual quick-chat, Call/WhatsApp trigger, 1-tap WhatsApp live trip share, SOS drawer, receipt, helmet check, ratings & history.
-  3. **Complete `apps/partner-pwa`:**
+  3. **Complete `apps/rider-driver-pwa`:**
      * Adaptive **Bodaboda Rider** vs **Bajaji Driver** UI labels & checklists.
      * Multi-step KYC mobile camera flow, Sunlight Mode Online/Offline dashboard, Screen Wake Lock, incoming 20s offer modal with audio chime & vibration, Google Maps/Waze nav launcher, PIN keypad, trip completion & Customer rating.
 * **Exit Criteria:** Full mobile field walkthrough succeeds in both Kiswahili and English for both a Bodaboda trip and a Bajaji trip, including public WhatsApp live tracking and SOS alert triggering.
@@ -163,7 +163,7 @@ flowchart LR
      * **Mobile Money Adapter (AzamPay / Selcom / ClickPesa):** Customer STK Push collection, Rider/Driver float top-up (`wallet.float_restored`), and 1-tap instant `EARNINGS` withdrawal.
      * **Card Adapter (Stripe / Flutterwave):** Card checkout + HMAC-verified idempotent webhooks + automatic negative-float offsetting before crediting withdrawable `EARNINGS`.
      * **Timeout Recovery:** Mutual fallback to Cash if digital STK Push times out.
-  2. **Wallet & Earnings UI in `apps/partner-pwa`:**
+  2. **Wallet & Earnings UI in `apps/rider-driver-pwa`:**
      * Daily/weekly earnings breakdown (Cash vs Digital), Commission Float status bar, 1-tap Mobile Money top-up and withdrawal screens.
 * **Exit Criteria:** Sandbox integration tests verify zero ledger drift across Cash trips, Mobile Money STK Push trips, duplicate webhook replays, float-block enforcement, and instant Rider/Driver payouts.
 
@@ -206,7 +206,7 @@ flowchart LR
 1. **Island-Wide Unguja Scaling:** Expand Rider & Driver onboarding to North (Nungwi/Kendwa), East (Kiwengwa/Paje/Jambiani), and South (Fumba/Makunduchi/Kizimkazi).
 2. **`parcel-service` (`Go.parcel`):** New microservice reusing `location-service`, `dispatch-service`, and `payment-wallet-service` for instant parcel/shop/pharmacy delivery across Unguja.
 3. **`fleet-owner-service`:** Portal for multi-vehicle owners tracking *mkataba* / *hesabu* Riders & Drivers.
-4. **Capacitor Android Wrapper for `partner-pwa`:** Thin native shell around the existing Next.js `partner-pwa` for rock-solid background GPS and screen-overlay job alerts.
+4. **Capacitor Android Wrapper for `rider-driver-pwa`:** Thin native shell around the existing Next.js `rider-driver-pwa` for rock-solid background GPS and screen-overlay job alerts.
 5. **Scheduled Rides & Commuter Passes:** Pre-booked airport/ferry transfers and frequent-Customer bundles.
 
 ---
@@ -228,7 +228,7 @@ flowchart LR
 | Role | Ownership |
 | :--- | :--- |
 | **Backend / Systems Engineer (Lead)** | `api-gateway`, Event Bus, `auth`, `operator`, `geo-zone`, `location`, `pricing`, `dispatch`, `trip`, `payment-wallet`, `notification`, `safety` services & Docker/CI |
-| **Frontend Next.js / PWA Engineer** | `customer-web`, `partner-pwa`, `admin-web`, MapLibre GL UX, Serwist PWA, Sunlight Mode & `next-intl` (SW/EN) |
+| **Frontend Next.js / PWA Engineer** | `customer-web`, `rider-driver-pwa`, `admin-web`, MapLibre GL UX, Serwist PWA, Sunlight Mode & `next-intl` (SW/EN) |
 | **Unguja Operations Lead** | Curating Unguja landmarks & Stone Town snap gates, onboarding *vituo* Bodaboda Riders & Bajaji Drivers, pilot coordination & support |
 
 *(A 2-engineer team can complete Release 1 across Phases 0–7 in ~10–12 weeks; a 3–4 engineer team can parallelize services & apps to complete in ~6–8 weeks.)*

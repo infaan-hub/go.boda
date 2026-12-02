@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getSql } from "@goboda/db";
 import { verifyAdminRequest } from "@admin/lib/admin-auth";
-import { getVapidPublicKey, isWebPushConfigured } from "@partner/lib/partner-webpush";
+import { getVapidPublicKey, isWebPushConfigured } from "@rider-driver/lib/rider-driver-webpush";
 
 export const dynamic = "force-dynamic";
 

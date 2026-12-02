@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSql } from "@goboda/db";
 import { verifyAdminRequest } from "@admin/lib/admin-auth";
-import { deliverWebPushToAll } from "@partner/lib/partner-webpush";
+import { deliverWebPushToAll } from "@rider-driver/lib/rider-driver-webpush";
 
 export const dynamic = "force-dynamic";
 

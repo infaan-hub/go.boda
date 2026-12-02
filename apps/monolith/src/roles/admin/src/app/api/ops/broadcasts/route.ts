@@ -2,8 +2,8 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getSql } from "@goboda/db";
 import { verifyAdminRequest } from "@admin/lib/admin-auth";
-import { emitPartnerRealtimeEvent } from "@partner/lib/partner-realtime";
-import { deliverWebPushToSegment } from "@partner/lib/partner-webpush";
+import { emitRiderDriverRealtimeEvent } from "@rider-driver/lib/rider-driver-realtime";
+import { deliverWebPushToSegment } from "@rider-driver/lib/rider-driver-webpush";
 import {
   sendSmsText,
   sendWhatsAppText,
@@ -172,14 +172,14 @@ export async function POST(request: Request) {
             ? "BODABODA"
             : "ALL";
 
-      emitPartnerRealtimeEvent({
+      emitRiderDriverRealtimeEvent({
         transportType: targetTransport,
         reason: "ops_broadcast",
       });
     }
 
     const eventSubject = `ops.broadcast.${d.segment.toLowerCase()}`;
-    const pushUrl = isOperatorSegment ? "/partner/notifications" : "/notification";
+    const pushUrl = isOperatorSegment ? "/rider-driver/notifications" : "/notification";
     let deliveryStatus: "SENT" | "SIMULATED" | "FAILED" = "SIMULATED";
     let deliverySummary: { attempted: number; sent: number; failed: number } = {
       attempted: 0,

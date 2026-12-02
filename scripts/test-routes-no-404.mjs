@@ -20,11 +20,11 @@ const { getSql } = await import("../packages/db/dist/index.js");
 
 const PILOT_ADMIN_PHONE = "+255770000112";
 const TEST_CUST_PHONE = "+255779000951";
-const TEST_PARTNER_PHONE = "+255779000952";
+const TEST_RIDER_DRIVER_PHONE = "+255779000952";
 
 const PORTS = {
   customer: 3130,
-  partner: 3130,
+  riderDriver: 3130,
   admin: 3130,
 };
 
@@ -90,8 +90,11 @@ async function resolveFinalStatus(baseUrl, path, cookie) {
 
 async function cleanup() {
   const sql = getSql();
-  await sql`DELETE FROM auth.otp_codes WHERE phone IN (${PILOT_ADMIN_PHONE}, ${TEST_CUST_PHONE}, ${TEST_PARTNER_PHONE})`;
-  await sql`DELETE FROM auth.users WHERE phone IN (${TEST_CUST_PHONE}, ${TEST_PARTNER_PHONE})`;
+  await sql`DELETE FROM auth.otp_codes WHERE phone IN (${PILOT_ADMIN_PHONE}, ${TEST_CUST_PHONE}, ${TEST_RIDER_DRIVER_PHONE})`;
+  await sql`DELETE FROM location.operator_positions WHERE operator_id IN (SELECT id FROM auth.users WHERE phone = ${TEST_RIDER_DRIVER_PHONE})`;
+  await sql`DELETE FROM operator.profiles WHERE phone = ${TEST_RIDER_DRIVER_PHONE}`;
+  await sql`DELETE FROM finance.wallet_accounts WHERE owner_id IN (SELECT id FROM auth.users WHERE phone = ${TEST_RIDER_DRIVER_PHONE})`;
+  await sql`DELETE FROM auth.users WHERE phone IN (${TEST_CUST_PHONE}, ${TEST_RIDER_DRIVER_PHONE})`;
 }
 
 async function run() {
@@ -100,13 +103,13 @@ async function run() {
   startNextApp("apps/monolith", PORTS.customer);
 
   const custUrl = `http://127.0.0.1:${PORTS.customer}`;
-  const partUrl = `http://127.0.0.1:${PORTS.partner}`;
+  const riderDriverUrl = `http://127.0.0.1:${PORTS.riderDriver}`;
   const admUrl = `http://127.0.0.1:${PORTS.admin}`;
 
   try {
     await Promise.all([
       waitForHttp(`${custUrl}/login`),
-      waitForHttp(`${partUrl}/partner/login`),
+      waitForHttp(`${riderDriverUrl}/rider-driver/login`),
       waitForHttp(`${admUrl}/admin/login`),
     ]);
 
@@ -139,17 +142,37 @@ async function run() {
     const customerCookie = extractCookie(custReg, "goboda_customer_session");
     assert.ok(customerCookie, "Customer session cookie required");
 
-    const partAuth = await fetch(`${partUrl}/api/partner/auth`, {
+    const operatorRegister = await fetch(`${admUrl}/api/ops/operators/register`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: adminCookie },
+      body: JSON.stringify({
+        username: "route_audit_rider",
+        password: "RouteAuditRider123!",
+        fullName: "Route Audit Rider",
+        phone: TEST_RIDER_DRIVER_PHONE,
+        transportType: "BODABODA",
+        plateNumber: "Z 951 RTA",
+        homeKituo: "Darajani Route Audit",
+        nationalIdNo: "ZNZ-19950101-9510",
+        licenseNo: "ZN-DL-95100",
+        vehicleModel: "Honda CG 125",
+        vehicleColor: "Black",
+        payoutMobileNumber: TEST_RIDER_DRIVER_PHONE,
+      }),
+    });
+    assert.equal(operatorRegister.status, 201);
+
+    const riderDriverAuth = await fetch(`${riderDriverUrl}/api/rider-driver/auth/login`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        phone: TEST_PARTNER_PHONE,
-        name: "Route Audit Rider",
-        transportType: "BODABODA",
+        username: "route_audit_rider",
+        password: "RouteAuditRider123!",
       }),
     });
-    const partnerCookie = extractCookie(partAuth, "goboda_partner_session");
-    assert.ok(partnerCookie, "Partner session cookie required");
+    assert.equal(riderDriverAuth.status, 200);
+    const riderDriverCookie = extractCookie(riderDriverAuth, "goboda_rider_driver_session");
+    assert.ok(riderDriverCookie, "RiderDriver session cookie required");
 
     const adminRoutes = [
       "/",
@@ -216,45 +239,45 @@ async function run() {
       "/sw/track/demo-unguja",
     ];
 
-    const partnerRoutes = [
+    const riderDriverRoutes = [
       "/",
       "/login",
       "/register",
       "/dashboard",
-      "/partner",
-      "/partner/login",
-      "/partner/register",
-      "/partner/dashboard",
-      "/partner/shift",
-      "/partner/hotspots",
-      "/partner/trips",
-      "/partner/earnings",
-      "/partner/kyc",
-      "/partner/notifications",
-      "/partner/safety",
+      "/rider-driver",
+      "/rider-driver/login",
+      "/rider-driver/register",
+      "/rider-driver/dashboard",
+      "/rider-driver/shift",
+      "/rider-driver/hotspots",
+      "/rider-driver/trips",
+      "/rider-driver/earnings",
+      "/rider-driver/kyc",
+      "/rider-driver/notifications",
+      "/rider-driver/safety",
       "/safety",
       "/offline",
       "/en",
       "/sw",
       "/en/login",
       "/sw/login",
-      "/en/partner/login",
-      "/sw/partner/register",
-      "/en/partner/dashboard",
-      "/en/partner/shift",
-      "/en/partner/hotspots",
-      "/sw/partner/trips",
-      "/sw/partner/earnings",
-      "/en/partner/kyc",
-      "/en/partner/notifications",
-      "/sw/partner/safety",
+      "/en/rider-driver/login",
+      "/sw/rider-driver/register",
+      "/en/rider-driver/dashboard",
+      "/en/rider-driver/shift",
+      "/en/rider-driver/hotspots",
+      "/sw/rider-driver/trips",
+      "/sw/rider-driver/earnings",
+      "/en/rider-driver/kyc",
+      "/en/rider-driver/notifications",
+      "/sw/rider-driver/safety",
       "/sw/safety",
     ];
 
     const suites = [
       { name: "admin-web", base: admUrl, cookie: adminCookie, routes: adminRoutes },
       { name: "customer-web", base: custUrl, cookie: customerCookie, routes: customerRoutes },
-      { name: "partner-pwa", base: partUrl, cookie: partnerCookie, routes: partnerRoutes },
+      { name: "rider-driver-pwa", base: riderDriverUrl, cookie: riderDriverCookie, routes: riderDriverRoutes },
     ];
 
     let totalChecked = 0;

@@ -63,8 +63,8 @@ export const swMessages = {
     navHistory: "Safari",
     navProfile: "Wasifu",
   },
-  partner: {
-    appTitle: "Go.boda Rider-Driver",
+  riderDriver: {
+    appTitle: "Go.boda kwa Riders na Madereva",
     subtitle: "Kwa Riders wa Bodaboda na Madereva wa Bajaji Unguja",
     sunlightMode: "Mwanga wa Jua",
     rolePreview: "Aina ya Chombo",

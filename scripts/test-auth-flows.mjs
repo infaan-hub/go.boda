@@ -21,14 +21,14 @@ const { getSql, verifyPassword } = await import("../packages/db/dist/index.js");
 
 const PORTS = {
   customer: 3110,
-  partner: 3110,
+  riderDriver: 3110,
   admin: 3110,
 };
 
 const stamp = String(Date.now()).slice(-7);
-const TEST_PARTNER = {
+const TEST_RIDER_DRIVER = {
   username: `auth_test_${stamp}`,
-  password: "PartnerPass123!",
+  password: "RiderDriverPass123!",
   phone: `+2557799${stamp.slice(-5)}`,
   fullName: "Auth Flow Test Rider",
   plate: `Z ${stamp.slice(-3)} AFT`,
@@ -44,10 +44,11 @@ const TEST_CUSTOMER = {
   phone: `+2557788${stamp.slice(-5)}`,
   password: "CustomerPass123!",
 };
+const PHONE_ONLY_RIDER_DRIVER_PHONE = `+2557755${stamp.slice(-5)}`;
 
 const children = [];
-let partnerUserId = null;
-let secondPartnerUserId = null;
+let riderDriverUserId = null;
+let secondRiderDriverUserId = null;
 let customerUserId = null;
 
 function startNextApp(appDir, port) {
@@ -89,7 +90,7 @@ function extractCookie(res, name) {
 
 async function cleanup() {
   const sql = getSql();
-  for (const uid of [partnerUserId, secondPartnerUserId].filter(Boolean)) {
+  for (const uid of [riderDriverUserId, secondRiderDriverUserId].filter(Boolean)) {
     await sql`DELETE FROM safety.trusted_contacts WHERE owner_key = ${uid}`.catch(() => null);
     await sql`DELETE FROM notif.push_subscriptions WHERE user_id = ${uid}::uuid`.catch(() => null);
     await sql`DELETE FROM notif.messages WHERE user_id = ${uid}::uuid`.catch(() => null);
@@ -101,6 +102,7 @@ async function cleanup() {
     await sql`DELETE FROM safety.trusted_contacts WHERE owner_key = ${customerUserId}`.catch(() => null);
     await sql`DELETE FROM auth.users WHERE id = ${customerUserId}::uuid`.catch(() => null);
   }
+  await sql`DELETE FROM auth.users WHERE phone = ${PHONE_ONLY_RIDER_DRIVER_PHONE}`.catch(() => null);
 }
 
 try {
@@ -108,12 +110,12 @@ try {
   startNextApp("apps/monolith", PORTS.customer);
 
   const custUrl = `http://127.0.0.1:${PORTS.customer}`;
-  const partUrl = `http://127.0.0.1:${PORTS.partner}`;
+  const riderDriverUrl = `http://127.0.0.1:${PORTS.riderDriver}`;
   const admUrl = `http://127.0.0.1:${PORTS.admin}`;
 
   await Promise.all([
     waitForHttp(`${custUrl}/login`),
-    waitForHttp(`${partUrl}/partner/login`),
+    waitForHttp(`${riderDriverUrl}/rider-driver/login`),
     waitForHttp(`${admUrl}/admin/login`),
   ]);
   console.log("   Servers are up.");
@@ -170,186 +172,186 @@ try {
   assert.equal(admMe.status, 200);
   assert.equal((await admMe.json()).authenticated, true);
 
-  /* ================= PARTNER ================= */
-  console.log("\n5. Partner: unauthenticated gating");
+  /* ================= RIDER_DRIVER ================= */
+  console.log("\n5. RiderDriver: unauthenticated gating");
   for (const protectedRoute of [
-    "/partner/shift",
-    "/partner/hotspots",
-    "/partner/trips",
-    "/partner/earnings",
-    "/partner/kyc",
-    "/partner/notifications",
-    "/partner/dashboard",
+    "/rider-driver/shift",
+    "/rider-driver/hotspots",
+    "/rider-driver/trips",
+    "/rider-driver/earnings",
+    "/rider-driver/kyc",
+    "/rider-driver/notifications",
+    "/rider-driver/dashboard",
   ]) {
-    const anonRes = await fetch(`${partUrl}${protectedRoute}`, { redirect: "manual" });
+    const anonRes = await fetch(`${riderDriverUrl}${protectedRoute}`, { redirect: "manual" });
     assert.equal(anonRes.status, 307, `anon ${protectedRoute} must redirect`);
     assert.ok(
-      (anonRes.headers.get("location") || "").endsWith("/partner/login"),
-      `anon ${protectedRoute} -> /partner/login`
+      (anonRes.headers.get("location") || "").endsWith("/rider-driver/login"),
+      `anon ${protectedRoute} -> /rider-driver/login`
     );
   }
 
-  const partLoginPage = await fetch(`${partUrl}/partner/login`, { redirect: "manual" });
-  assert.equal(partLoginPage.status, 200, "/partner/login renders 200");
+  const riderDriverLoginPage = await fetch(`${riderDriverUrl}/rider-driver/login`, { redirect: "manual" });
+  assert.equal(riderDriverLoginPage.status, 200, "/rider-driver/login renders 200");
 
-  const partRegisterPage = await fetch(`${partUrl}/partner/register`, { redirect: "manual" });
-  assert.equal(partRegisterPage.status, 307, "/partner/register redirects to /partner/login");
-  assert.ok((partRegisterPage.headers.get("location") || "").endsWith("/partner/login"));
+  const riderDriverRegisterPage = await fetch(`${riderDriverUrl}/rider-driver/register`, { redirect: "manual" });
+  assert.equal(riderDriverRegisterPage.status, 307, "/rider-driver/register redirects to /rider-driver/login");
+  assert.ok((riderDriverRegisterPage.headers.get("location") || "").endsWith("/rider-driver/login"));
 
-  console.log("6. Partner: registration requires valid admin credentials");
-  const regNoAdmin = await fetch(`${partUrl}/api/partner/register`, {
+  console.log("6. RiderDriver: registration requires valid admin credentials");
+  const regNoAdmin = await fetch(`${riderDriverUrl}/api/rider-driver/register`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
       adminUsername: "admin504",
       adminPassword: "nope",
-      username: TEST_PARTNER.username,
-      password: TEST_PARTNER.password,
-      fullName: TEST_PARTNER.fullName,
-      phone: TEST_PARTNER.phone,
+      username: TEST_RIDER_DRIVER.username,
+      password: TEST_RIDER_DRIVER.password,
+      fullName: TEST_RIDER_DRIVER.fullName,
+      phone: TEST_RIDER_DRIVER.phone,
       transportType: "BODABODA",
-      plateNumber: TEST_PARTNER.plate,
-      homeKituo: TEST_PARTNER.homeKituo,
-      nationalIdNo: TEST_PARTNER.nationalIdNo,
-      licenseNo: TEST_PARTNER.licenseNo,
-      vehicleModel: TEST_PARTNER.vehicleModel,
-      vehicleColor: TEST_PARTNER.vehicleColor,
-      payoutMobileNumber: TEST_PARTNER.payoutMobileNumber,
+      plateNumber: TEST_RIDER_DRIVER.plate,
+      homeKituo: TEST_RIDER_DRIVER.homeKituo,
+      nationalIdNo: TEST_RIDER_DRIVER.nationalIdNo,
+      licenseNo: TEST_RIDER_DRIVER.licenseNo,
+      vehicleModel: TEST_RIDER_DRIVER.vehicleModel,
+      vehicleColor: TEST_RIDER_DRIVER.vehicleColor,
+      payoutMobileNumber: TEST_RIDER_DRIVER.payoutMobileNumber,
       helmetVerified: true,
     }),
   });
   assert.equal(regNoAdmin.status, 403, "bad admin password -> 403");
 
-  console.log("7. Partner: admin registers a new rider with full info");
-  const regRes = await fetch(`${partUrl}/api/partner/register`, {
+  console.log("7. RiderDriver: admin registers a new rider with full info");
+  const regRes = await fetch(`${riderDriverUrl}/api/rider-driver/register`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
       adminUsername: "admin504",
       adminPassword: "Admin009@504",
-      username: TEST_PARTNER.username,
-      password: TEST_PARTNER.password,
-      fullName: TEST_PARTNER.fullName,
-      phone: TEST_PARTNER.phone,
+      username: TEST_RIDER_DRIVER.username,
+      password: TEST_RIDER_DRIVER.password,
+      fullName: TEST_RIDER_DRIVER.fullName,
+      phone: TEST_RIDER_DRIVER.phone,
       transportType: "BODABODA",
-      plateNumber: TEST_PARTNER.plate,
-      homeKituo: TEST_PARTNER.homeKituo,
-      nationalIdNo: TEST_PARTNER.nationalIdNo,
-      licenseNo: TEST_PARTNER.licenseNo,
-      vehicleModel: TEST_PARTNER.vehicleModel,
-      vehicleColor: TEST_PARTNER.vehicleColor,
-      payoutMobileNumber: TEST_PARTNER.payoutMobileNumber,
+      plateNumber: TEST_RIDER_DRIVER.plate,
+      homeKituo: TEST_RIDER_DRIVER.homeKituo,
+      nationalIdNo: TEST_RIDER_DRIVER.nationalIdNo,
+      licenseNo: TEST_RIDER_DRIVER.licenseNo,
+      vehicleModel: TEST_RIDER_DRIVER.vehicleModel,
+      vehicleColor: TEST_RIDER_DRIVER.vehicleColor,
+      payoutMobileNumber: TEST_RIDER_DRIVER.payoutMobileNumber,
       helmetVerified: true,
     }),
   });
   const regJson = await regRes.json();
-  assert.equal(regRes.status, 201, `partner register -> 201 (got ${regRes.status}: ${JSON.stringify(regJson)})`);
+  assert.equal(regRes.status, 201, `riderDriver register -> 201 (got ${regRes.status}: ${JSON.stringify(regJson)})`);
   assert.equal(regJson.registered, true);
-  assert.equal(regJson.partner.username, TEST_PARTNER.username);
-  assert.equal(regJson.partner.role, "BODABODA_RIDER");
-  partnerUserId = regJson.partner.id;
-  assert.ok(partnerUserId, "partner user id returned");
+  assert.equal(regJson.riderDriver.username, TEST_RIDER_DRIVER.username);
+  assert.equal(regJson.riderDriver.role, "BODABODA_RIDER");
+  riderDriverUserId = regJson.riderDriver.id;
+  assert.ok(riderDriverUserId, "riderDriver user id returned");
 
   const sql = getSql();
-  const partnerRows = await sql`
+  const riderDriverRows = await sql`
     SELECT u.username, u.role, u.password_hash AS "passwordHash",
            p.kyc_status AS "kycStatus", p.plate_number AS "plateNumber",
            p.full_name AS "fullName", p.helmet_verified AS "helmetVerified",
            p.payout_mobile_number AS "payoutPhone"
     FROM auth.users u
     JOIN operator.profiles p ON p.user_id = u.id
-    WHERE u.id = ${partnerUserId}::uuid
+    WHERE u.id = ${riderDriverUserId}::uuid
   `;
-  assert.equal(partnerRows.length, 1, "partner profile row exists");
-  assert.equal(partnerRows[0].username, TEST_PARTNER.username);
-  assert.equal(partnerRows[0].role, "BODABODA_RIDER");
-  assert.equal(partnerRows[0].kycStatus, "APPROVED");
-  assert.equal(partnerRows[0].plateNumber, TEST_PARTNER.plate);
-  assert.ok(partnerRows[0].passwordHash.startsWith("scrypt$"), "password stored hashed");
-  assert.equal(verifyPassword(TEST_PARTNER.password, partnerRows[0].passwordHash), true);
+  assert.equal(riderDriverRows.length, 1, "riderDriver profile row exists");
+  assert.equal(riderDriverRows[0].username, TEST_RIDER_DRIVER.username);
+  assert.equal(riderDriverRows[0].role, "BODABODA_RIDER");
+  assert.equal(riderDriverRows[0].kycStatus, "APPROVED");
+  assert.equal(riderDriverRows[0].plateNumber, TEST_RIDER_DRIVER.plate);
+  assert.ok(riderDriverRows[0].passwordHash.startsWith("scrypt$"), "password stored hashed");
+  assert.equal(verifyPassword(TEST_RIDER_DRIVER.password, riderDriverRows[0].passwordHash), true);
 
-  console.log("8. Partner: wrong password rejected");
-  const partBadLogin = await fetch(`${partUrl}/api/partner/auth/login`, {
+  console.log("8. RiderDriver: wrong password rejected");
+  const riderDriverBadLogin = await fetch(`${riderDriverUrl}/api/rider-driver/auth/login`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ username: TEST_PARTNER.username, password: "wrong" }),
+    body: JSON.stringify({ username: TEST_RIDER_DRIVER.username, password: "wrong" }),
   });
-  assert.equal(partBadLogin.status, 401, "wrong partner password -> 401");
+  assert.equal(riderDriverBadLogin.status, 401, "wrong riderDriver password -> 401");
 
-  console.log("9. Partner: username/password login -> dedicated pages (/partner/shift, /earnings, /kyc, /safety)");
-  const partLogin = await fetch(`${partUrl}/api/partner/auth/login`, {
+  console.log("9. RiderDriver: username/password login -> dedicated pages (/rider-driver/shift, /earnings, /kyc, /safety)");
+  const riderDriverLogin = await fetch(`${riderDriverUrl}/api/rider-driver/auth/login`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
-      username: TEST_PARTNER.username,
-      password: TEST_PARTNER.password,
+      username: TEST_RIDER_DRIVER.username,
+      password: TEST_RIDER_DRIVER.password,
     }),
   });
-  const partLoginJson = await partLogin.json();
-  assert.equal(partLogin.status, 200, `partner login -> 200 (got ${partLogin.status}: ${JSON.stringify(partLoginJson)})`);
-  assert.equal(partLoginJson.authenticated, true);
-  assert.equal(partLoginJson.partner.transportType, "BODABODA");
-  const partCookie = extractCookie(partLogin, "goboda_partner_session");
-  assert.ok(partCookie, "partner session cookie set");
+  const riderDriverLoginJson = await riderDriverLogin.json();
+  assert.equal(riderDriverLogin.status, 200, `riderDriver login -> 200 (got ${riderDriverLogin.status}: ${JSON.stringify(riderDriverLoginJson)})`);
+  assert.equal(riderDriverLoginJson.authenticated, true);
+  assert.equal(riderDriverLoginJson.riderDriver.transportType, "BODABODA");
+  const riderDriverCookie = extractCookie(riderDriverLogin, "goboda_rider_driver_session");
+  assert.ok(riderDriverCookie, "riderDriver session cookie set");
 
   for (const subPage of [
-    "/partner/shift",
-    "/partner/hotspots",
-    "/partner/trips",
-    "/partner/earnings",
-    "/partner/kyc",
-    "/partner/notifications",
-    "/partner/safety",
+    "/rider-driver/shift",
+    "/rider-driver/hotspots",
+    "/rider-driver/trips",
+    "/rider-driver/earnings",
+    "/rider-driver/kyc",
+    "/rider-driver/notifications",
+    "/rider-driver/safety",
   ]) {
-    const subRes = await fetch(`${partUrl}${subPage}`, {
+    const subRes = await fetch(`${riderDriverUrl}${subPage}`, {
       redirect: "manual",
-      headers: { cookie: partCookie },
+      headers: { cookie: riderDriverCookie },
     });
     assert.equal(subRes.status, 200, `authed ${subPage} -> 200`);
     const subHtml = await subRes.text();
     assert.ok(
-      subHtml.includes('href="/partner/shift"') &&
-        subHtml.includes('href="/partner/hotspots"') &&
-        subHtml.includes('href="/partner/trips"') &&
-        subHtml.includes('href="/partner/earnings"') &&
-        subHtml.includes('href="/partner/kyc"') &&
-        subHtml.includes('href="/partner/notifications"') &&
-        subHtml.includes('href="/partner/safety"'),
+      subHtml.includes('href="/rider-driver/shift"') &&
+        subHtml.includes('href="/rider-driver/hotspots"') &&
+        subHtml.includes('href="/rider-driver/trips"') &&
+        subHtml.includes('href="/rider-driver/earnings"') &&
+        subHtml.includes('href="/rider-driver/kyc"') &&
+        subHtml.includes('href="/rider-driver/notifications"') &&
+        subHtml.includes('href="/rider-driver/safety"'),
       `${subPage} renders all 7 dedicated sidebar links`
     );
     assert.ok(
       !subHtml.includes("Commission Float") && !subHtml.includes(">Wallet<"),
       `${subPage} has wallet feature removed`
     );
-    if (subPage === "/partner/shift") {
+    if (subPage === "/rider-driver/shift") {
       assert.ok(
-        subHtml.includes(TEST_PARTNER.fullName),
-        "partner shift page renders the registered partner name"
+        subHtml.includes(TEST_RIDER_DRIVER.fullName),
+        "riderDriver shift page renders the registered riderDriver name"
       );
     }
   }
 
-  console.log("9b. Partner: live APIs (hotspots, trips, compliance renewal, Web Push, notifications, realtime WS/SSE)");
-  const hotspotsRes = await fetch(`${partUrl}/api/partner/hotspots`, {
-    headers: { cookie: partCookie },
+  console.log("9b. RiderDriver: live APIs (hotspots, trips, compliance renewal, Web Push, notifications, realtime WS/SSE)");
+  const hotspotsRes = await fetch(`${riderDriverUrl}/api/rider-driver/hotspots`, {
+    headers: { cookie: riderDriverCookie },
   });
-  assert.equal(hotspotsRes.status, 200, "/api/partner/hotspots -> 200");
+  assert.equal(hotspotsRes.status, 200, "/api/rider-driver/hotspots -> 200");
   const hotspotsJson = await hotspotsRes.json();
   assert.equal(hotspotsJson.transportType, "BODABODA");
   assert.ok(Array.isArray(hotspotsJson.hotspots) && hotspotsJson.hotspots.length > 0, "returns live Unguja vituo");
 
-  const tripsRes = await fetch(`${partUrl}/api/partner/trips?range=all&status=ALL`, {
-    headers: { cookie: partCookie },
+  const tripsRes = await fetch(`${riderDriverUrl}/api/rider-driver/trips?range=all&status=ALL`, {
+    headers: { cookie: riderDriverCookie },
   });
-  assert.equal(tripsRes.status, 200, "/api/partner/trips -> 200");
+  assert.equal(tripsRes.status, 200, "/api/rider-driver/trips -> 200");
   const tripsJson = await tripsRes.json();
   assert.equal(tripsJson.transportType, "BODABODA");
   assert.ok(Array.isArray(tripsJson.trips), "returns trips array");
 
   const nextYear = new Date(Date.now() + 20 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-  const compPost = await fetch(`${partUrl}/api/partner/compliance`, {
+  const compPost = await fetch(`${riderDriverUrl}/api/rider-driver/compliance`, {
     method: "POST",
-    headers: { "content-type": "application/json", cookie: partCookie },
+    headers: { "content-type": "application/json", cookie: riderDriverCookie },
     body: JSON.stringify({
       licenseExpiry: nextYear,
       insuranceExpiry: nextYear,
@@ -357,14 +359,14 @@ try {
       renewedFileName: "renewed-license.jpg",
     }),
   });
-  assert.equal(compPost.status, 200, "POST /api/partner/compliance -> 200");
+  assert.equal(compPost.status, 200, "POST /api/rider-driver/compliance -> 200");
   const compJson = await compPost.json();
   assert.equal(compJson.updated, true);
   assert.equal(compJson.expiries.license.bucket, "30D");
 
-  const pushSubRes = await fetch(`${partUrl}/api/partner/push/subscribe`, {
+  const pushSubRes = await fetch(`${riderDriverUrl}/api/rider-driver/push/subscribe`, {
     method: "POST",
-    headers: { "content-type": "application/json", cookie: partCookie },
+    headers: { "content-type": "application/json", cookie: riderDriverCookie },
     body: JSON.stringify({
       endpoint: `https://fcm.googleapis.com/fcm/send/test-${stamp}`,
       keys: {
@@ -374,55 +376,55 @@ try {
       userAgent: "auth-flow-test",
     }),
   });
-  assert.equal(pushSubRes.status, 201, "POST /api/partner/push/subscribe -> 201");
+  assert.equal(pushSubRes.status, 201, "POST /api/rider-driver/push/subscribe -> 201");
   assert.equal((await pushSubRes.json()).subscribed, true);
 
-  const testPushRes = await fetch(`${partUrl}/api/partner/notifications`, {
+  const testPushRes = await fetch(`${riderDriverUrl}/api/rider-driver/notifications`, {
     method: "POST",
-    headers: { "content-type": "application/json", cookie: partCookie },
+    headers: { "content-type": "application/json", cookie: riderDriverCookie },
     body: JSON.stringify({ action: "SEND_TEST_PUSH", locale: "en" }),
   });
-  assert.equal(testPushRes.status, 201, "POST /api/partner/notifications SEND_TEST_PUSH -> 201");
+  assert.equal(testPushRes.status, 201, "POST /api/rider-driver/notifications SEND_TEST_PUSH -> 201");
 
-  const notifsRes = await fetch(`${partUrl}/api/partner/notifications`, {
-    headers: { cookie: partCookie },
+  const notifsRes = await fetch(`${riderDriverUrl}/api/rider-driver/notifications`, {
+    headers: { cookie: riderDriverCookie },
   });
   assert.equal(notifsRes.status, 200);
   const notifsJson = await notifsRes.json();
   assert.ok(notifsJson.unreadCount >= 1, "new test push notification shows unread");
 
-  const markAllRes = await fetch(`${partUrl}/api/partner/notifications`, {
+  const markAllRes = await fetch(`${riderDriverUrl}/api/rider-driver/notifications`, {
     method: "POST",
-    headers: { "content-type": "application/json", cookie: partCookie },
+    headers: { "content-type": "application/json", cookie: riderDriverCookie },
     body: JSON.stringify({ action: "MARK_READ", all: true }),
   });
   assert.equal(markAllRes.status, 200);
-  const notifsAfter = await (await fetch(`${partUrl}/api/partner/notifications`, {
-    headers: { cookie: partCookie },
+  const notifsAfter = await (await fetch(`${riderDriverUrl}/api/rider-driver/notifications`, {
+    headers: { cookie: riderDriverCookie },
   })).json();
   assert.equal(notifsAfter.unreadCount, 0, "mark all read clears unread count");
 
-  const pushDelRes = await fetch(`${partUrl}/api/partner/push/subscribe`, {
+  const pushDelRes = await fetch(`${riderDriverUrl}/api/rider-driver/push/subscribe`, {
     method: "DELETE",
-    headers: { "content-type": "application/json", cookie: partCookie },
+    headers: { "content-type": "application/json", cookie: riderDriverCookie },
     body: JSON.stringify({ endpoint: `https://fcm.googleapis.com/fcm/send/test-${stamp}` }),
   });
   assert.equal(pushDelRes.status, 200);
 
   // Realtime WebSocket non-upgrade local fallback returns clean 426 with SSE fallback URL
-  const wsCheck = await fetch(`${partUrl}/api/partner/realtime/ws`, {
-    headers: { cookie: partCookie },
+  const wsCheck = await fetch(`${riderDriverUrl}/api/rider-driver/realtime/ws`, {
+    headers: { cookie: riderDriverCookie },
   });
-  assert.equal(wsCheck.status, 426, "plain HTTP /api/partner/realtime/ws returns 426 fallback");
-  assert.equal((await wsCheck.json()).fallback, "/api/partner/realtime/stream");
+  assert.equal(wsCheck.status, 426, "plain HTTP /api/rider-driver/realtime/ws returns 426 fallback");
+  assert.equal((await wsCheck.json()).fallback, "/api/rider-driver/realtime/stream");
 
   // Realtime SSE stream immediately emits initial snapshot event
   const sseAbort = new AbortController();
-  const sseRes = await fetch(`${partUrl}/api/partner/realtime/stream`, {
-    headers: { cookie: partCookie },
+  const sseRes = await fetch(`${riderDriverUrl}/api/rider-driver/realtime/stream`, {
+    headers: { cookie: riderDriverCookie },
     signal: sseAbort.signal,
   });
-  assert.equal(sseRes.status, 200, "GET /api/partner/realtime/stream -> 200");
+  assert.equal(sseRes.status, 200, "GET /api/rider-driver/realtime/stream -> 200");
   assert.ok(
     (sseRes.headers.get("content-type") || "").includes("text/event-stream"),
     "SSE content-type is text/event-stream"
@@ -432,58 +434,58 @@ try {
   const decoded = new TextDecoder().decode(firstChunk.value || new Uint8Array());
   sseAbort.abort();
   assert.ok(
-    decoded.includes("event: snapshot") && decoded.includes(TEST_PARTNER.plate),
-    "SSE stream emits initial live partner snapshot"
+    decoded.includes("event: snapshot") && decoded.includes(TEST_RIDER_DRIVER.plate),
+    "SSE stream emits initial live riderDriver snapshot"
   );
 
-  const partDashRedirect = await fetch(`${partUrl}/partner/dashboard`, {
+  const riderDriverDashRedirect = await fetch(`${riderDriverUrl}/rider-driver/dashboard`, {
     redirect: "manual",
-    headers: { cookie: partCookie },
+    headers: { cookie: riderDriverCookie },
   });
-  assert.equal(partDashRedirect.status, 307, "authed /partner/dashboard redirects to /partner/shift");
-  assert.ok((partDashRedirect.headers.get("location") || "").endsWith("/partner/shift"));
+  assert.equal(riderDriverDashRedirect.status, 307, "authed /rider-driver/dashboard redirects to /rider-driver/shift");
+  assert.ok((riderDriverDashRedirect.headers.get("location") || "").endsWith("/rider-driver/shift"));
 
-  const partLoginAuthed = await fetch(`${partUrl}/partner/login`, {
+  const riderDriverLoginAuthed = await fetch(`${riderDriverUrl}/rider-driver/login`, {
     redirect: "manual",
-    headers: { cookie: partCookie },
+    headers: { cookie: riderDriverCookie },
   });
-  assert.equal(partLoginAuthed.status, 307, "authed /partner/login redirects");
-  assert.ok((partLoginAuthed.headers.get("location") || "").endsWith("/partner/shift"));
+  assert.equal(riderDriverLoginAuthed.status, 307, "authed /rider-driver/login redirects");
+  assert.ok((riderDriverLoginAuthed.headers.get("location") || "").endsWith("/rider-driver/shift"));
 
-  console.log("10. Partner: duplicate plate rejected");
-  const dupRes = await fetch(`${partUrl}/api/partner/register`, {
+  console.log("10. RiderDriver: duplicate plate rejected");
+  const dupRes = await fetch(`${riderDriverUrl}/api/rider-driver/register`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
       adminUsername: "admin504",
       adminPassword: "Admin009@504",
-      username: `${TEST_PARTNER.username}_2`,
-      password: TEST_PARTNER.password,
+      username: `${TEST_RIDER_DRIVER.username}_2`,
+      password: TEST_RIDER_DRIVER.password,
       fullName: "Duplicate Plate Rider",
-      phone: `${TEST_PARTNER.phone}9`,
+      phone: `${TEST_RIDER_DRIVER.phone}9`,
       transportType: "BODABODA",
-      plateNumber: TEST_PARTNER.plate,
-      homeKituo: TEST_PARTNER.homeKituo,
-      nationalIdNo: TEST_PARTNER.nationalIdNo,
-      licenseNo: TEST_PARTNER.licenseNo,
-      vehicleModel: TEST_PARTNER.vehicleModel,
-      vehicleColor: TEST_PARTNER.vehicleColor,
-      payoutMobileNumber: TEST_PARTNER.payoutMobileNumber,
+      plateNumber: TEST_RIDER_DRIVER.plate,
+      homeKituo: TEST_RIDER_DRIVER.homeKituo,
+      nationalIdNo: TEST_RIDER_DRIVER.nationalIdNo,
+      licenseNo: TEST_RIDER_DRIVER.licenseNo,
+      vehicleModel: TEST_RIDER_DRIVER.vehicleModel,
+      vehicleColor: TEST_RIDER_DRIVER.vehicleColor,
+      payoutMobileNumber: TEST_RIDER_DRIVER.payoutMobileNumber,
     }),
   });
   assert.equal(dupRes.status, 409, "duplicate plate -> 409");
 
-  console.log("10b. Partner: duplicate phone/username rejected without overwriting current operator");
-  const dupPhoneRes = await fetch(`${partUrl}/api/partner/register`, {
+  console.log("10b. RiderDriver: duplicate phone/username rejected without overwriting current operator");
+  const dupPhoneRes = await fetch(`${riderDriverUrl}/api/rider-driver/register`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
       adminUsername: "admin504",
       adminPassword: "Admin009@504",
-      username: `${TEST_PARTNER.username}_new`,
-      password: TEST_PARTNER.password,
+      username: `${TEST_RIDER_DRIVER.username}_new`,
+      password: TEST_RIDER_DRIVER.password,
       fullName: "Attempt Overwrite By Phone",
-      phone: TEST_PARTNER.phone,
+      phone: TEST_RIDER_DRIVER.phone,
       transportType: "BAJAJI",
       plateNumber: `Z ${stamp.slice(-3)} OV1`,
       homeKituo: "Michenzani",
@@ -491,17 +493,17 @@ try {
       licenseNo: `ZN-B-${stamp}`,
       vehicleModel: "TVS King",
       vehicleColor: "Yellow",
-      payoutMobileNumber: TEST_PARTNER.payoutMobileNumber,
+      payoutMobileNumber: TEST_RIDER_DRIVER.payoutMobileNumber,
     }),
   });
-  assert.equal(dupPhoneRes.status, 409, "duplicate phone on /api/partner/register -> 409");
+  assert.equal(dupPhoneRes.status, 409, "duplicate phone on /api/rider-driver/register -> 409");
 
   const dupOpsUsernameRes = await fetch(`${admUrl}/api/ops/operators/register`, {
     method: "POST",
     headers: { "content-type": "application/json", cookie: admCookie },
     body: JSON.stringify({
-      username: TEST_PARTNER.username,
-      password: TEST_PARTNER.password,
+      username: TEST_RIDER_DRIVER.username,
+      password: TEST_RIDER_DRIVER.password,
       fullName: "Attempt Overwrite By Username",
       phone: `+2557777${stamp.slice(-5)}`,
       transportType: "BAJAJI",
@@ -545,20 +547,20 @@ try {
   });
   const regSecondJson = await regSecondRes.json();
   assert.equal(regSecondRes.status, 201, `registering 2nd operator -> 201 (got ${regSecondRes.status}: ${JSON.stringify(regSecondJson)})`);
-  secondPartnerUserId = regSecondJson.operator.id;
-  assert.ok(secondPartnerUserId && secondPartnerUserId !== partnerUserId, "second operator gets distinct user id");
+  secondRiderDriverUserId = regSecondJson.operator.id;
+  assert.ok(secondRiderDriverUserId && secondRiderDriverUserId !== riderDriverUserId, "second operator gets distinct user id");
 
   // Both operators remain visible in Admin overview
   const opsOverviewRes = await fetch(`${admUrl}/api/ops/overview`, { headers: { cookie: admCookie } });
   assert.equal(opsOverviewRes.status, 200);
   const opsOverviewJson = await opsOverviewRes.json();
   const opIds = new Set((opsOverviewJson.operators || []).map((o) => o.id));
-  assert.ok(opIds.has(partnerUserId) && opIds.has(secondPartnerUserId), "Admin sees BOTH registered operators without either disappearing");
+  assert.ok(opIds.has(riderDriverUserId) && opIds.has(secondRiderDriverUserId), "Admin sees BOTH registered operators without either disappearing");
 
   // Rider adds a private trusted contact
-  const addTrustedRes = await fetch(`${partUrl}/api/partner/safety/trusted-contacts`, {
+  const addTrustedRes = await fetch(`${riderDriverUrl}/api/rider-driver/safety/trusted-contacts`, {
     method: "POST",
-    headers: { "content-type": "application/json", cookie: partCookie },
+    headers: { "content-type": "application/json", cookie: riderDriverCookie },
     body: JSON.stringify({
       contactName: "Private Rider Kin",
       contactPhone: "+255771112233",
@@ -569,42 +571,59 @@ try {
   assert.equal(addTrustedRes.status, 201);
 
   // Driver logs in and must ONLY see own profile/notifications/trusted-contacts
-  const drvLoginRes = await fetch(`${partUrl}/api/partner/auth/login`, {
+  const drvLoginRes = await fetch(`${riderDriverUrl}/api/rider-driver/auth/login`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ username: secondDriver.username, password: secondDriver.password }),
   });
   assert.equal(drvLoginRes.status, 200);
-  const drvCookie = extractCookie(drvLoginRes, "goboda_partner_session");
+  const drvCookie = extractCookie(drvLoginRes, "goboda_rider_driver_session");
   assert.ok(drvCookie);
 
-  const drvStateJson = await (await fetch(`${partUrl}/api/partner/state`, { headers: { cookie: drvCookie } })).json();
+  const drvStateJson = await (await fetch(`${riderDriverUrl}/api/rider-driver/state`, { headers: { cookie: drvCookie } })).json();
   assert.equal(drvStateJson.profile.plateNumber, secondDriver.plate);
-  assert.notEqual(drvStateJson.profile.plateNumber, TEST_PARTNER.plate);
+  assert.notEqual(drvStateJson.profile.plateNumber, TEST_RIDER_DRIVER.plate);
 
-  const drvNotifsJson = await (await fetch(`${partUrl}/api/partner/notifications`, { headers: { cookie: drvCookie } })).json();
+  const drvNotifsJson = await (await fetch(`${riderDriverUrl}/api/rider-driver/notifications`, { headers: { cookie: drvCookie } })).json();
   const leakedNotif = (drvNotifsJson.notifications || []).find(
-    (n) => n.eventSubject === "partner.test_push" && String(n.body || "").includes(TEST_PARTNER.fullName)
+    (n) => n.eventSubject === "riderDriver.test_push" && String(n.body || "").includes(TEST_RIDER_DRIVER.fullName)
   );
   assert.equal(leakedNotif, undefined, "Driver must not see Rider's personal push notification");
 
-  const drvTrustedJson = await (await fetch(`${partUrl}/api/partner/safety/trusted-contacts`, { headers: { cookie: drvCookie } })).json();
+  const drvTrustedJson = await (await fetch(`${riderDriverUrl}/api/rider-driver/safety/trusted-contacts`, { headers: { cookie: drvCookie } })).json();
   assert.equal((drvTrustedJson.contacts || []).length, 0, "Driver sees 0 trusted contacts (not Rider's contacts)");
 
   // UUID IDOR blocked when unauthenticated
-  const idorContacts = await (await fetch(`${partUrl}/api/partner/safety/trusted-contacts?ownerKey=${partnerUserId}`)).json();
+  const idorContacts = await (await fetch(`${riderDriverUrl}/api/rider-driver/safety/trusted-contacts?ownerKey=${riderDriverUserId}`)).json();
   assert.equal((idorContacts.contacts || []).length, 0, "Unauthenticated UUID lookup on trusted-contacts returns empty");
 
   // Fellow role blocked from Admin overview & password-protected phone login
   const fellowOpsRes = await fetch(`${admUrl}/api/ops/overview`, { headers: { cookie: drvCookie } });
   assert.equal(fellowOpsRes.status, 401, "Fellow operator cookie cannot access /api/ops/overview");
 
-  const phoneHijackRes = await fetch(`${partUrl}/api/partner/auth`, {
+  const phoneHijackRes = await fetch(`${riderDriverUrl}/api/rider-driver/auth`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ phone: TEST_PARTNER.phone, name: "Hijacker", transportType: "BODABODA" }),
+    body: JSON.stringify({ phone: TEST_RIDER_DRIVER.phone, name: "Hijacker", transportType: "BODABODA" }),
   });
-  assert.equal(phoneHijackRes.status, 403, "Phone-only /api/partner/auth cannot hijack a password-registered operator");
+  assert.equal(phoneHijackRes.status, 403, "Phone-only /api/rider-driver/auth cannot hijack a password-registered operator");
+  assert.equal(extractCookie(phoneHijackRes, "goboda_rider_driver_session"), null, "Phone-only sign-in never issues a rider/driver session");
+
+  const phoneOnlyRegisterRes = await fetch(`${riderDriverUrl}/api/rider-driver/auth`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      phone: PHONE_ONLY_RIDER_DRIVER_PHONE,
+      name: "Unverified Phone Account",
+      transportType: "BODABODA",
+    }),
+  });
+  assert.equal(phoneOnlyRegisterRes.status, 403, "Phone-only riderDriver registration is disabled");
+  assert.equal(extractCookie(phoneOnlyRegisterRes, "goboda_rider_driver_session"), null);
+  const phoneOnlyUsers = await getSql()`
+    SELECT id FROM auth.users WHERE phone = ${PHONE_ONLY_RIDER_DRIVER_PHONE} LIMIT 1
+  `;
+  assert.equal(phoneOnlyUsers.length, 0, "Phone-only sign-in does not create an unverified riderDriver account");
 
   /* ================= CUSTOMER ================= */
   console.log("\n11. Customer: unauthenticated gating");

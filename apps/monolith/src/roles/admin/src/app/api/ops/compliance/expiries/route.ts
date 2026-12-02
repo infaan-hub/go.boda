@@ -2,8 +2,8 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getSql } from "@goboda/db";
 import { verifyAdminRequest } from "@admin/lib/admin-auth";
-import { emitPartnerRealtimeEvent } from "@partner/lib/partner-realtime";
-import { deliverWebPushToUser } from "@partner/lib/partner-webpush";
+import { emitRiderDriverRealtimeEvent } from "@rider-driver/lib/rider-driver-realtime";
+import { deliverWebPushToUser } from "@rider-driver/lib/rider-driver-webpush";
 import { deliverNotification } from "@/server/domains/notification/delivery";
 
 export const dynamic = "force-dynamic";
@@ -155,10 +155,10 @@ export async function POST(request: Request) {
             bodySw: "Leseni au bima yako imeisha muda. Sasisha kwenye ukurasa wa KYC ili kurudi mtandaoni.",
             titleEn: "Account Paused — Document Expired",
             bodyEn: "Your driving license or insurance has expired. Renew it on the KYC page to go back online.",
-            url: "/partner/kyc",
+            url: "/rider-driver/kyc",
           },
         });
-        emitPartnerRealtimeEvent({
+        emitRiderDriverRealtimeEvent({
           operatorId: p.userId,
           reason: "compliance_auto_paused",
         });
@@ -190,18 +190,18 @@ export async function POST(request: Request) {
         bodySw: `Habari ${d.fullName} (${d.plateNumber}), tafadhali sasisha leseni au bima yako kabla ya muda kuisha.`,
         titleEn: "Renew License / Insurance — Go.boda Unguja",
         bodyEn: `Hi ${d.fullName} (${d.plateNumber}), please renew your driving license or insurance before it expires.`,
-        url: "/partner/kyc",
+        url: "/rider-driver/kyc",
       },
     });
     if (targetUserId) {
-      emitPartnerRealtimeEvent({
+      emitRiderDriverRealtimeEvent({
         operatorId: targetUserId,
         reason: "compliance_expiry_reminder",
       });
       void deliverWebPushToUser(targetUserId, {
         title: "Renew License / Insurance — Go.boda Unguja",
         body: `Hi ${d.fullName} (${d.plateNumber}), please renew your documents on KYC before expiry.`,
-        url: "/partner/kyc",
+        url: "/rider-driver/kyc",
         eventSubject: "compliance.expiry_reminder",
       }).catch(() => null);
     }

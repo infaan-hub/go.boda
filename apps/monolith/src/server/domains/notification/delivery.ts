@@ -3,7 +3,7 @@ import {
   deliverWebPushToUser,
   type WebPushDeliveryResult,
   type WebPushPayload,
-} from "../../../roles/partner/src/lib/partner-webpush";
+} from "../../../roles/rider-driver/src/lib/rider-driver-webpush";
 
 export type NotificationChannel = "WEB_PUSH" | "WHATSAPP" | "SMS";
 export type NotificationStatus = "QUEUED" | "SENT" | "SIMULATED" | "FAILED";

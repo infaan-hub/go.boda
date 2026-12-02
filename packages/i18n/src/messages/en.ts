@@ -62,8 +62,8 @@ export const enMessages = {
     navHistory: "Trips",
     navProfile: "Profile",
   },
-  partner: {
-    appTitle: "Go.boda Rider-Driver",
+  riderDriver: {
+    appTitle: "Go.boda for Riders & Drivers",
     subtitle: "For Unguja Bodaboda Riders & Bajaji Drivers",
     sunlightMode: "Sunlight Mode",
     rolePreview: "Operator Mode",
