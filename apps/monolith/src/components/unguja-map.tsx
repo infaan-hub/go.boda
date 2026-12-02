@@ -274,7 +274,7 @@ export function UngujaMap({
       "bottom-left"
     );
 
-    map.on("load", () => {
+    map.on("style.load", () => {
       map.addSource(ROUTE_SOURCE_ID, {
         type: "geojson",
         data: { type: "FeatureCollection", features: [] },

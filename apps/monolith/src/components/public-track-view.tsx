@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { Badge, Card } from "@goboda/ui";
 import { CustomerPortalShell } from "./customer-portal-shell";
-import type { MapVehicle } from "./unguja-map";
+import type { MapVehicle, RouteGeoJson } from "./unguja-map";
 
 const UngujaMap = dynamic(
   () => import("./unguja-map").then((m) => m.UngujaMap),
@@ -77,6 +77,11 @@ export function PublicTrackView({
   const [data, setData] = React.useState<TrackPayload | null>(null);
   const [errorCode, setErrorCode] = React.useState<string | null>(null);
   const [loading, setLoading] = React.useState(true);
+  const [routeGeometry, setRouteGeometry] =
+    React.useState<RouteGeoJson | null>(null);
+  const [routeStatus, setRouteStatus] = React.useState<
+    "idle" | "loading" | "ready" | "unavailable"
+  >("idle");
 
   const fetchSnapshot = React.useCallback(async () => {
     setLoading(true);
@@ -109,6 +114,81 @@ export function PublicTrackView({
     }, 10000);
     return () => clearInterval(timer);
   }, [fetchSnapshot]);
+
+  React.useEffect(() => {
+    const trip = data?.trip;
+    if (!trip) {
+      setRouteGeometry(null);
+      setRouteStatus("idle");
+      return;
+    }
+
+    const controller = new AbortController();
+    let active = true;
+    const timeout = window.setTimeout(() => controller.abort(), 8000);
+    setRouteGeometry(null);
+    setRouteStatus("loading");
+
+    void (async () => {
+      try {
+        const url =
+          `https://router.project-osrm.org/route/v1/driving/` +
+          `${trip.pickup.lng},${trip.pickup.lat};${trip.dropoff.lng},${trip.dropoff.lat}` +
+          "?overview=full&geometries=geojson&steps=false";
+        const response = await fetch(url, { signal: controller.signal });
+        if (!response.ok) throw new Error("Road routing request failed");
+
+        const result = (await response.json()) as {
+          routes?: Array<{
+            geometry?: { type?: string; coordinates?: unknown };
+          }>;
+        };
+        const geometry = result.routes?.[0]?.geometry;
+        if (geometry?.type !== "LineString" || !Array.isArray(geometry.coordinates)) {
+          throw new Error("Road routing returned no route geometry");
+        }
+
+        const coordinates: Array<[number, number]> = [];
+        for (const point of geometry.coordinates) {
+          if (
+            Array.isArray(point) &&
+            typeof point[0] === "number" &&
+            Number.isFinite(point[0]) &&
+            typeof point[1] === "number" &&
+            Number.isFinite(point[1])
+          ) {
+            coordinates.push([point[0], point[1]]);
+          }
+        }
+        if (coordinates.length < 2) {
+          throw new Error("Road routing returned insufficient geometry");
+        }
+
+        if (active) {
+          setRouteGeometry({ type: "LineString", coordinates });
+          setRouteStatus("ready");
+        }
+      } catch {
+        if (active) {
+          setRouteGeometry(null);
+          setRouteStatus("unavailable");
+        }
+      } finally {
+        window.clearTimeout(timeout);
+      }
+    })();
+
+    return () => {
+      active = false;
+      controller.abort();
+      window.clearTimeout(timeout);
+    };
+  }, [
+    data?.trip.pickup.lat,
+    data?.trip.pickup.lng,
+    data?.trip.dropoff.lat,
+    data?.trip.dropoff.lng,
+  ]);
 
   const vehicles: MapVehicle[] =
     data && data.livePosition
@@ -212,25 +292,25 @@ export function PublicTrackView({
                 vehicles={vehicles}
                 pickup={data.trip.pickup}
                 dropoff={data.trip.dropoff}
-                routeGeometry={{
-                  type: "LineString",
-                  coordinates: [
-                    [data.trip.pickup.lng, data.trip.pickup.lat],
-                    ...(data.livePosition
-                      ? [
-                          [data.livePosition.lng, data.livePosition.lat] as [
-                            number,
-                            number,
-                          ],
-                        ]
-                      : []),
-                    [data.trip.dropoff.lng, data.trip.dropoff.lat],
-                  ],
-                }}
+                routeGeometry={routeGeometry}
                 pinMode="dropoff"
                 pinStyle="icons"
               />
             </div>
+            {routeStatus === "loading" && (
+              <p className="text-center text-xs text-[#17645F]/70">
+                {locale === "sw"
+                  ? "Inatafuta njia ya barabarani..."
+                  : "Calculating road route..."}
+              </p>
+            )}
+            {routeStatus === "unavailable" && (
+              <p className="text-center text-xs text-[#B86B2B]">
+                {locale === "sw"
+                  ? "Njia ya barabarani haipatikani kwa sasa; eneo la moja kwa moja bado linaonekana."
+                  : "Road route unavailable right now; the live location is still shown."}
+              </p>
+            )}
 
             <Card className="space-y-4 p-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
