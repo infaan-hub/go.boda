@@ -15,7 +15,7 @@ import {
   Trash2,
   UserCheck,
 } from "lucide-react";
-import { Badge, Button, cn } from "@goboda/ui";
+import { Badge, Button, cn, DeferredActionButton } from "@goboda/ui";
 import { RiderDriverPortalShell } from "./rider-driver-portal-shell";
 
 interface TrustedContactRow {
@@ -454,15 +454,17 @@ export function RiderDriverSafetyView({
                       <Share2 className="h-3.5 w-3.5" />
                       Share
                     </a>
-                    <button
-                      type="button"
+                    <DeferredActionButton
                       disabled={deletingId === c.id}
-                      onClick={() => void handleDelete(c.id)}
-                      className="rounded-full border border-[#A93232]/30 p-1.5 text-[#A93232] hover:bg-[#A93232]/10 disabled:opacity-50"
-                      aria-label="Delete contact"
+                      onAction={() => handleDelete(c.id)}
+                      undoLabel={sw ? "Tendua" : "Undo"}
+                      undoMessage={sw ? "Mawasiliano yatasubiri kufutwa" : "Contact deletion pending"}
+                      aria-label={sw ? "Shikilia kufuta mawasiliano" : "Hold to delete contact"}
+                      className="min-w-0 px-2 text-xs"
                     >
                       <Trash2 className="h-4 w-4" />
-                    </button>
+                      {sw ? "Shikilia kufuta" : "Hold to delete"}
+                    </DeferredActionButton>
                   </div>
                 </div>
               ))}

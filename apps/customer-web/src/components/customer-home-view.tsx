@@ -37,6 +37,7 @@ import {
   Badge,
   Button,
   Card,
+  DeferredActionButton,
   EditorialScrollHero,
   ScrollReveal,
 } from "@goboda/ui";
@@ -1044,14 +1045,34 @@ export function CustomerHomeView({
                         {activeTrip.tripCode} • {formatTzs(activeTrip.fareTzs)} •{" "}
                         {activeTrip.paymentMethod}
                       </p>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={async () => { if (activeTrip?.shareToken && !activeTrip.shareToken.startsWith("demo")) { await fetch(`/api/trips/${activeTrip.shareToken}/cancel`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({}) }); } setActiveTrip(null); }}
+                      <DeferredActionButton
+                        onAction={async () => {
+                          if (
+                            activeTrip?.shareToken &&
+                            !activeTrip.shareToken.startsWith("demo")
+                          ) {
+                            await fetch(
+                              `/api/trips/${activeTrip.shareToken}/cancel`,
+                              {
+                                method: "POST",
+                                headers: { "content-type": "application/json" },
+                                body: JSON.stringify({}),
+                              }
+                            );
+                          }
+                          setActiveTrip(null);
+                        }}
+                        undoLabel={locale === "sw" ? "Tendua" : "Undo"}
+                        undoMessage={
+                          locale === "sw"
+                            ? "Ombi litasubiri kughairiwa"
+                            : "Request cancellation pending"
+                        }
                       >
-                        {locale === "sw" ? "Ghairi Ombi" : "Cancel Request"}
-                      </Button>
+                        {locale === "sw"
+                          ? "Shikilia kughairi ombi"
+                          : "Hold to cancel request"}
+                      </DeferredActionButton>
                     </div>
                   ) : activeTrip.status === TripStatus.COMPLETED_UNPAID ? (
                     <div className="space-y-4">
@@ -1374,14 +1395,37 @@ export function CustomerHomeView({
                       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#17645F]/10 pt-3">
                         {activeTrip.status === TripStatus.ASSIGNED ? (
                           <>
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="outline"
-                              onClick={async () => { if (activeTrip?.shareToken && !activeTrip.shareToken.startsWith("demo")) { await fetch(`/api/trips/${activeTrip.shareToken}/cancel`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({}) }); } setActiveTrip(null); }}
+                            <DeferredActionButton
+                              className="w-full"
+                              onAction={async () => {
+                                if (
+                                  activeTrip?.shareToken &&
+                                  !activeTrip.shareToken.startsWith("demo")
+                                ) {
+                                  await fetch(
+                                    `/api/trips/${activeTrip.shareToken}/cancel`,
+                                    {
+                                      method: "POST",
+                                      headers: {
+                                        "content-type": "application/json",
+                                      },
+                                      body: JSON.stringify({}),
+                                    }
+                                  );
+                                }
+                                setActiveTrip(null);
+                              }}
+                              undoLabel={locale === "sw" ? "Tendua" : "Undo"}
+                              undoMessage={
+                                locale === "sw"
+                                  ? "Safari itasubiri kughairiwa"
+                                  : "Trip cancellation pending"
+                              }
                             >
-                              {locale === "sw" ? "Ghairi Safari" : "Cancel Trip"}
-                            </Button>
+                              {locale === "sw"
+                                ? "Shikilia kughairi safari"
+                                : "Hold to cancel trip"}
+                            </DeferredActionButton>
                             <Button
                               type="button"
                               size="sm"

@@ -5,6 +5,7 @@ import {
   normalizeTzPhone,
   verifyRiderDriverRequest,
 } from "@rider-driver/lib/rider-driver-auth";
+import { notifyAllDevicesOfDestructiveAction } from "@rider-driver/lib/rider-driver-webpush";
 
 export const dynamic = "force-dynamic";
 
@@ -222,6 +223,7 @@ export async function DELETE(request: Request) {
       );
     }
 
+    await notifyAllDevicesOfDestructiveAction();
     return NextResponse.json({ deleted: true, id: deleted[0].id });
   } catch (err) {
     return NextResponse.json(

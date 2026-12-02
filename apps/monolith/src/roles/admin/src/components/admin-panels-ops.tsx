@@ -15,7 +15,7 @@ import {
   Trash2,
   XCircle,
 } from "lucide-react";
-import { Badge, Button, Card } from "@goboda/ui";
+import { Badge, Button, Card, DeferredActionButton } from "@goboda/ui";
 import { AdminRegisterRiderForm } from "./admin-register-rider-form";
 import type {
   AdminLandmarkRow,
@@ -113,14 +113,6 @@ export function OperatorsKycPanel({
   async function handleDelete(op: AdminOperatorRow) {
     const roleLabel =
       op.transportType === "BODABODA" ? "Bodaboda Rider" : "Bajaji Driver";
-    const confirmed = window.confirm(
-      `Delete ${roleLabel} ${op.fullName} (${op.plateNumber})?\n\n` +
-        "This permanently removes their operator profile, KYC documents, live position, " +
-        "push subscriptions and login account. Trips and financial records stay for audit. " +
-        "This cannot be undone."
-    );
-    if (!confirmed) return;
-
     setBusyId(op.id);
     try {
       const res = await fetch(`/api/ops/operators/${op.id}`, {
@@ -357,16 +349,16 @@ export function OperatorsKycPanel({
                         Suspend
                       </Button>
                     ) : null}
-                    <Button
-                      size="sm"
-                      variant="outline"
+                    <DeferredActionButton
                       disabled={busyId === op.id}
-                      onClick={() => handleDelete(op)}
-                      className="text-[#A93232]"
+                      onAction={() => handleDelete(op)}
+                      undoMessage={`${op.transportType === "BODABODA" ? "Bodaboda" : "Bajaji"} deletion pending`}
+                      aria-label={`Hold to delete ${op.transportType === "BODABODA" ? "Bodaboda rider" : "Bajaji driver"} ${op.fullName}`}
+                      className="min-w-0 px-3 text-xs"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
-                      Delete
-                    </Button>
+                      Hold to delete
+                    </DeferredActionButton>
                   </div>
                 </div>
               </Card>

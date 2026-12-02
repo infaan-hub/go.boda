@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getSql } from "@goboda/db";
 import { verifyCustomerRequest } from "@/lib/customer-auth";
 import { emitCustomerRealtimeEvent } from "@/lib/customer-realtime";
+import { notifyAllDevicesOfDestructiveAction } from "@/lib/customer-webpush";
 
 export const dynamic = "force-dynamic";
 
@@ -70,8 +71,15 @@ export async function DELETE(request: Request) {
   if (!operatorId) return NextResponse.json({ error: "MISSING_OPERATOR_ID" }, { status: 400 });
   try {
     const sql = getSql(process.env.ADMIN_DATABASE_URL ?? process.env.PARTNER_DATABASE_URL ?? process.env.DATABASE_URL);
-    await sql`DELETE FROM auth.customer_favorite_operators WHERE user_id = ${auth.customer.id}::uuid AND operator_id = ${operatorId}::uuid`;
-    emitCustomerRealtimeEvent({ customerId: auth.customer.id, reason: "favorite_removed" });
+    const deleted = await sql`
+      DELETE FROM auth.customer_favorite_operators
+      WHERE user_id = ${auth.customer.id}::uuid AND operator_id = ${operatorId}::uuid
+      RETURNING id
+    `;
+    if (deleted.length > 0) {
+      emitCustomerRealtimeEvent({ customerId: auth.customer.id, reason: "favorite_removed" });
+      await notifyAllDevicesOfDestructiveAction();
+    }
     return NextResponse.json({ deleted: true });
   } catch (err) {
     return NextResponse.json({ error: "FAVORITE_DELETE_FAILED", message: err instanceof Error ? err.message : "DB error" }, { status: 500 });

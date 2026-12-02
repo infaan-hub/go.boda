@@ -37,6 +37,7 @@ import {
   EditorialScrollHero,
   ScrollReveal,
   cn,
+  dynaura,
 } from "@goboda/ui";
 import {
   PLATFORM_FINANCE,
@@ -189,7 +190,6 @@ function RiderDriverHomeContent({
     null
   );
   const [offerSecondsLeft, setOfferSecondsLeft] = React.useState(20);
-  const [statusNotice, setStatusNotice] = React.useState<string | null>(null);
 
   const [activeTrip, setActiveTrip] = React.useState<DemoOffer | null>(null);
   const [tripStatus, setTripStatus] = React.useState<TripStatus | null>(null);
@@ -242,7 +242,11 @@ function RiderDriverHomeContent({
     if (!incomingOffer) return;
     if (offerSecondsLeft <= 0) {
       setIncomingOffer(null);
-      setStatusNotice(t("riderDriver.offerExpired"));
+      dynaura.warning({
+        title: t("riderDriver.offerExpired"),
+        duration: 5000,
+        queue: true,
+      });
       return;
     }
     const timer = setTimeout(() => {
@@ -423,7 +427,6 @@ function RiderDriverHomeContent({
       ];
 
   const triggerDemoOffer = () => {
-    setStatusNotice(null);
     const pin = String(Math.floor(1000 + Math.random() * 9000));
     const offer: DemoOffer = isBodabodaRider
       ? {
@@ -475,7 +478,6 @@ function RiderDriverHomeContent({
   const handleToggleOnline = async () => {
     const nextOnline = !isOnline;
     setAvailabilityBusy(true);
-    setStatusNotice(null);
     setIncomingOffer(null);
     try {
       let lat = -6.1649;
@@ -518,24 +520,28 @@ function RiderDriverHomeContent({
         const errJson = (await res.json().catch(() => null)) as {
           message?: string;
         } | null;
-        setStatusNotice(
-          errJson?.message ||
+        dynaura.error({
+          title: errJson?.message ||
             (res.status === 401
               ? locale === "sw"
                 ? "Kipindi kimeisha. Tafadhali ingia tena."
                 : "Your session expired. Please sign in again."
               : locale === "sw"
                 ? "Haiwezekani kubadili hali ya mtandaoni sasa."
-                : "Could not update online availability.")
-        );
+                : "Could not update online availability."),
+          duration: 6000,
+          queue: true,
+        });
       }
     } catch {
       availabilityIntentRef.current = null;
-      setStatusNotice(
-        locale === "sw"
+      dynaura.error({
+        title: locale === "sw"
           ? "Mawasiliano yameshindwa. Hakikisha mtandao kisha ujaribu tena."
-          : "Network error. Check your connection and try again."
-      );
+          : "Network error. Check your connection and try again.",
+        duration: 6000,
+        queue: true,
+      });
     } finally {
       setAvailabilityBusy(false);
     }
@@ -556,12 +562,14 @@ function RiderDriverHomeContent({
         const err = (await res.json().catch(() => null)) as {
           message?: string;
         } | null;
-        setStatusNotice(
-          err?.message ||
+        dynaura.error({
+          title: err?.message ||
             (locale === "sw"
               ? "Ombi hili limechukuliwa tayari."
-              : "This offer is no longer available.")
-        );
+              : "This offer is no longer available."),
+          duration: 6000,
+          queue: true,
+        });
         setIncomingOffer(null);
         await refreshNow();
         return;
@@ -604,11 +612,13 @@ function RiderDriverHomeContent({
       }).catch(() => null);
       await refreshNow();
     }
-    setStatusNotice(
-      locale === "sw"
+    dynaura.info({
+      title: locale === "sw"
         ? "Ombi limekataliwa — limeelekezwa kwa mwendeshaji anayefuata."
-        : "Offer declined — auto-requeued to next nearby operator."
-    );
+        : "Offer declined — auto-requeued to next nearby operator.",
+      duration: 5000,
+      queue: true,
+    });
   };
 
   const handleMarkArrived = async () => {
@@ -701,11 +711,13 @@ function RiderDriverHomeContent({
     setActiveTrip(null);
     setTripStatus(null);
     setSosCode(null);
-    setStatusNotice(
-      locale === "sw"
+    dynaura.success({
+      title: locale === "sw"
         ? `Malipo yamethibitishwa (${customerRating}★)! Mapato halisi +${formatTzs(net)}`
-        : `Payment settled (${customerRating}★ Customer rating)! Net earnings +${formatTzs(net)}`
-    );
+        : `Payment settled (${customerRating}★ Customer rating)! Net earnings +${formatTzs(net)}`,
+      duration: 6000,
+      queue: true,
+    });
   };
 
   const sendQuickPreset = (preset: (typeof OPERATOR_PRESETS)[number]) => {
@@ -1142,27 +1154,6 @@ function RiderDriverHomeContent({
                 <ExternalLink className="h-3.5 w-3.5 shrink-0" />
               </Link>
             ) : null}
-
-            {/* Status Toast */}
-            {statusNotice && (
-              <div
-                className={cn(
-                  "flex items-center justify-between rounded-2xl border px-4 py-3 text-xs font-bold",
-                  nightMode
-                    ? "border-[#E6C99E]/40 bg-[#123D3A] text-[#F3EEE8]"
-                    : "border-[#17645F]/30 bg-[#17645F]/10 text-[#17645F]"
-                )}
-              >
-                <span>{statusNotice}</span>
-                <button
-                  type="button"
-                  onClick={() => setStatusNotice(null)}
-                  className="ml-2 opacity-70 hover:opacity-100"
-                >
-                  ✕
-                </button>
-              </div>
-            )}
 
             {/* Incoming Dispatch Offer */}
             {incomingOffer && (

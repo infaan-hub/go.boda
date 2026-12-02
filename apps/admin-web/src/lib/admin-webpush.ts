@@ -1,4 +1,4 @@
-import webpush from "web-push";
+import * as webpush from "web-push";
 import { getSql } from "@goboda/db";
 
 let vapidInitialized = false;
@@ -29,7 +29,7 @@ function ensureVapidConfigured(): boolean {
 
 export interface WebPushDeliveryResult { configured: boolean; attempted: number; delivered: number; failed: number; removed: number; }
 
-export async function deliverWebPushToAll(payload: { title: string; body: string; url?: string; tag?: string }): Promise<WebPushDeliveryResult> {
+export async function deliverWebPushToAll(payload: { title: string; body: string; url?: string; tag?: string; eventSubject?: string }): Promise<WebPushDeliveryResult> {
   const result: WebPushDeliveryResult = { configured: isWebPushConfigured(), attempted: 0, delivered: 0, failed: 0, removed: 0 };
   if (!ensureVapidConfigured()) return result;
   const sql = getSql(process.env.ADMIN_DATABASE_URL ?? process.env.DATABASE_URL);
@@ -44,6 +44,7 @@ export async function deliverWebPushToAll(payload: { title: string; body: string
     body: payload.body,
     url: payload.url ?? "/admin/notifications",
     tag: payload.tag ?? "goboda-admin",
+    eventSubject: payload.eventSubject,
   });
 
   for (const sub of rows) {
@@ -65,4 +66,25 @@ export async function deliverWebPushToAll(payload: { title: string; body: string
     }
   }
   return result;
+}
+
+export async function notifyAllDevicesOfDestructiveAction(): Promise<void> {
+  try {
+    const result = await deliverWebPushToAll({
+      title: "Go.boda update",
+      body: "A change was completed in the app.",
+      url: "/",
+      tag: `goboda-action-${Date.now()}`,
+      eventSubject: "app.destructive_action",
+    });
+    if (result.failed > 0) {
+      console.error("Some destructive-action push notifications failed.", {
+        attempted: result.attempted,
+        delivered: result.delivered,
+        failed: result.failed,
+      });
+    }
+  } catch (error) {
+    console.error("Destructive-action push broadcast failed.", error);
+  }
 }

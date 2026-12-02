@@ -10,7 +10,6 @@ import {
   Bike,
   Calculator,
   CalendarClock,
-  CheckCircle2,
   Flame,
   HardHat,
   Inbox,
@@ -37,6 +36,7 @@ import {
 import {
   BrandLogo,
   Card,
+  dynaura,
   LanguageSwitchLink,
 } from "@goboda/ui";
 import type { AuthenticatedAdmin } from "./admin-login-gate";
@@ -94,10 +94,6 @@ export function AdminPortalShell({
   const [data, setData] = React.useState<AdminOverviewPayload | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [loadError, setLoadError] = React.useState<string | null>(null);
-  const [toast, setToast] = React.useState<{
-    tone: "emerald" | "rose";
-    msg: string;
-  } | null>(null);
   const [sidebarOpen, setSidebarOpen] = React.useState(false);
 
   React.useEffect(() => {
@@ -113,15 +109,54 @@ export function AdminPortalShell({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [sidebarOpen]);
 
-  const notify = React.useCallback((tone: "emerald" | "rose", msg: string) => {
-    setToast({ tone, msg });
+  React.useEffect(() => {
+    if (!("serviceWorker" in navigator)) return;
+
+    const handleServiceWorkerMessage = (event: MessageEvent) => {
+      const message = event.data as {
+        type?: string;
+        payload?: { title?: string; body?: string; url?: string };
+      } | null;
+      if (
+        message?.type !== "GOBODA_PUSH_RECEIVED" ||
+        document.visibilityState !== "visible"
+      ) {
+        return;
+      }
+
+      const targetUrl = message.payload?.url;
+      dynaura.info({
+        title: message.payload?.title ?? "Go.boda update",
+        description: message.payload?.body ?? "You have a new notification.",
+        duration: 7000,
+        queue: true,
+        ...(targetUrl
+          ? {
+              button: {
+                title: "Open",
+                onClick: () => window.location.assign(targetUrl),
+              },
+            }
+          : {}),
+      });
+    };
+
+    navigator.serviceWorker.addEventListener(
+      "message",
+      handleServiceWorkerMessage
+    );
+    return () => {
+      navigator.serviceWorker.removeEventListener(
+        "message",
+        handleServiceWorkerMessage
+      );
+    };
   }, []);
 
-  React.useEffect(() => {
-    if (!toast) return;
-    const id = window.setTimeout(() => setToast(null), 5000);
-    return () => window.clearTimeout(id);
-  }, [toast]);
+  const notify = React.useCallback((tone: "emerald" | "rose", msg: string) => {
+    const showToast = tone === "emerald" ? dynaura.success : dynaura.error;
+    showToast({ title: msg, duration: 5000, queue: true });
+  }, []);
 
   const playSosChime = React.useCallback(() => {
     try {
@@ -462,28 +497,6 @@ export function AdminPortalShell({
 
           {/* Main Page Content */}
           <main className="mx-auto w-full max-w-7xl space-y-6 p-5 sm:p-6">
-            {toast ? (
-              <div
-                className={`flex items-center justify-between rounded-2xl border px-4 py-3 text-xs font-semibold ${
-                  toast.tone === "emerald"
-                    ? "border-[#17645F]/30 bg-[#17645F]/10 text-[#17645F]"
-                    : "border-[#A93232]/30 bg-[#A93232]/10 text-[#A93232]"
-                }`}
-              >
-                <span className="flex items-center gap-2">
-                  <CheckCircle2 className="h-4 w-4 shrink-0" />
-                  {toast.msg}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setToast(null)}
-                  className="ml-4 text-[11px] font-bold underline"
-                >
-                  Dismiss
-                </button>
-              </div>
-            ) : null}
-
             {loadError ? (
               <Card className="border-[#A93232]/30 bg-[#A93232]/10 p-4 text-sm font-medium text-[#A93232]">
                 {loadError}

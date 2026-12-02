@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { Trash2, Bike } from "lucide-react";
-import { Button, Card } from "@goboda/ui";
+import { Button, Card, DeferredActionButton } from "@goboda/ui";
 
 interface RiderRow { id: string; userId: string; transportType: string; fullName: string; phone: string; plateNumber: string; kycStatus: string; isOnline: boolean; userStatus: string; }
 
@@ -40,7 +40,6 @@ export default function AdminRidersPage() {
   };
 
   const remove = async (id: string) => {
-    if (!confirm("Delete this rider/driver?")) return;
     await fetch(`/api/ops/riders/${id}`, { method: "DELETE" });
     await load();
   };
@@ -93,7 +92,15 @@ export default function AdminRidersPage() {
                     <button onClick={() => update(r.id, { suspend: r.userStatus !== "SUSPENDED" })} className="rounded-full border border-[#B86B2B]/30 px-2 py-0.5 text-[10px] font-bold text-[#8E4F1B]">
                       {r.userStatus === "SUSPENDED" ? "Unsuspend" : "Suspend"}
                     </button>
-                    <button onClick={() => remove(r.id)} className="text-[#A93232] hover:text-[#8A2626]"><Trash2 className="h-4 w-4" /></button>
+                    <DeferredActionButton
+                      onAction={() => remove(r.id)}
+                      undoMessage="Rider/driver deletion pending"
+                      aria-label={`Hold to delete rider or driver ${r.fullName}`}
+                      className="min-w-0 px-2 text-[10px]"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                      Hold to delete
+                    </DeferredActionButton>
                   </td>
                 </tr>
               ))}

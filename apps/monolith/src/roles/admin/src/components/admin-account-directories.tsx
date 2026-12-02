@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { useAdminPortal } from "./admin-portal-shell";
+import { DeferredActionButton } from "@goboda/ui";
 
 type UserRole = "CUSTOMER" | "BODABODA_RIDER" | "BAJAJI_DRIVER" | "ADMIN";
 interface UserRow {
@@ -62,7 +63,6 @@ export function AdminUsersDirectory() {
     } catch (err) { notify("rose", err instanceof Error ? err.message : "Could not update user."); setBusy(false); }
   }
   async function remove(user: UserRow) {
-    if (!window.confirm(`Delete ${user.name}'s account? This blocks sign-in and preserves linked trip and payment history.`)) return;
     setBusy(true);
     try {
       const response = await fetch(`/api/ops/admin-tools/users/${user.id}`, { method: "DELETE" });
@@ -87,7 +87,7 @@ export function AdminUsersDirectory() {
         <div className="flex items-end gap-2"><button className={primary} disabled={busy}>Save</button><button type="button" className={secondary} onClick={() => setEditing(null)}>Cancel</button></div>
       </form> : <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0"><h2 className="font-bold text-[#17645F]">{user.name}</h2><p className="mt-1 break-all text-xs text-[#122927]/65">{user.phone || "No phone"} · {user.email || user.username || "No email or username"}</p><p className="mt-2 flex flex-wrap gap-2 text-[10px] font-bold uppercase"><span className="rounded-full bg-[#17645F]/10 px-2 py-1 text-[#17645F]">{user.role}</span><span className={`rounded-full px-2 py-1 ${user.status === "SUSPENDED" ? "bg-rose-100 text-rose-700" : "bg-emerald-100 text-emerald-700"}`}>{user.status || "ACTIVE"}</span></p></div>
-        <div className="flex gap-2"><button className={secondary} onClick={() => setEditing(user.id)}>Edit</button><button className={danger} disabled={busy || user.id === adminUser?.id} onClick={() => void remove(user)}>{user.status === "SUSPENDED" ? "Delete / disable" : "Delete account"}</button></div>
+        <div className="flex flex-wrap gap-2"><button className={secondary} onClick={() => setEditing(user.id)}>Edit</button><DeferredActionButton disabled={busy || user.id === adminUser?.id} onAction={() => remove(user)} undoMessage="User account removal pending" aria-label={`Hold to delete ${user.name}'s account`} className="min-w-0 px-3 text-xs">{user.status === "SUSPENDED" ? "Hold to disable" : "Hold to delete"}</DeferredActionButton></div>
       </div>}
     </section>)}{!busy && filtered.length === 0 && <div className={panel}><p className="text-sm text-[#122927]/60">No matching users.</p></div>}</div>
   </main>;
@@ -119,7 +119,6 @@ export function AdminRidersDirectory() {
     catch (err) { notify("rose", err instanceof Error ? err.message : "Could not change status."); setBusy(false); }
   }
   async function remove(rider: RiderRow) {
-    if (!window.confirm(`Delete ${rider.name}'s account? This blocks sign-in and dispatch while preserving trip and payment history.`)) return;
     setBusy(true);
     try { const response = await fetch(`/api/ops/admin-tools/riders/${rider.id}`, { method: "DELETE" }); const data = await response.json(); if (!response.ok) throw new Error(data.message || "Could not delete account."); await load(); notify("emerald", "Rider-Driver account disabled."); }
     catch (err) { notify("rose", err instanceof Error ? err.message : "Could not delete account."); setBusy(false); }
@@ -139,7 +138,7 @@ export function AdminRidersDirectory() {
         <div className="flex items-end gap-2"><button className={primary} disabled={busy}>Save</button><button type="button" className={secondary} onClick={() => setEditing(null)}>Cancel</button></div>
       </form> : <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0"><h2 className="font-bold text-[#17645F]">{rider.name}</h2><p className="mt-1 text-xs text-[#122927]/65">{rider.transportType === "BAJAJI" ? "Bajaji Driver" : "Bodaboda Rider"} · {rider.phone || "No phone"} · {rider.plateNumber || "No plate"} · {rider.homeKituo || "No kituo"}</p><p className="mt-2 flex flex-wrap gap-2 text-[10px] font-bold uppercase"><span className="rounded-full bg-[#17645F]/10 px-2 py-1 text-[#17645F]">KYC {rider.kycStatus}</span><span className={`rounded-full px-2 py-1 ${rider.accountStatus === "SUSPENDED" ? "bg-rose-100 text-rose-700" : "bg-emerald-100 text-emerald-700"}`}>{rider.accountStatus || "ACTIVE"}{rider.isOnline ? " · ONLINE" : ""}</span></p></div>
-        <div className="flex flex-wrap gap-2"><button className={secondary} onClick={() => setEditing(rider.id)}>Edit</button><button className={secondary} disabled={busy} onClick={() => void setStatus(rider, rider.accountStatus === "SUSPENDED" ? "ACTIVE" : "SUSPENDED")}>{rider.accountStatus === "SUSPENDED" ? "Reactivate" : "Suspend"}</button><button className={danger} disabled={busy} onClick={() => void remove(rider)}>{rider.accountStatus === "SUSPENDED" ? "Delete / disable" : "Delete account"}</button></div>
+        <div className="flex flex-wrap gap-2"><button className={secondary} onClick={() => setEditing(rider.id)}>Edit</button><button className={secondary} disabled={busy} onClick={() => void setStatus(rider, rider.accountStatus === "SUSPENDED" ? "ACTIVE" : "SUSPENDED")}>{rider.accountStatus === "SUSPENDED" ? "Reactivate" : "Suspend"}</button><DeferredActionButton disabled={busy} onAction={() => remove(rider)} undoMessage="Rider/driver account removal pending" aria-label={`Hold to delete ${rider.name}'s account`} className="min-w-0 px-3 text-xs">{rider.accountStatus === "SUSPENDED" ? "Hold to disable" : "Hold to delete"}</DeferredActionButton></div>
       </div>}
     </section>)}{!busy && filtered.length === 0 && <div className={panel}><p className="text-sm text-[#122927]/60">No matching Rider-Drivers.</p></div>}</div>
   </main>;

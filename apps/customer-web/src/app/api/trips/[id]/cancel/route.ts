@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getSql } from "@goboda/db";
 import { verifyCustomerRequest } from "@/lib/customer-auth";
 import { emitCustomerRealtimeEvent } from "@/lib/customer-realtime";
+import { notifyAllDevicesOfDestructiveAction } from "@/lib/customer-webpush";
 
 export const dynamic = "force-dynamic";
 
@@ -35,6 +36,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       WHERE active_trip_id = ${id}::uuid
     `.catch(() => null);
     emitCustomerRealtimeEvent({ customerId: auth.customer.id, tripId: id, reason: "trip_cancelled" });
+    await notifyAllDevicesOfDestructiveAction();
     return NextResponse.json({ cancelled: true, trip: rows[0] });
   } catch (err) {
     return NextResponse.json({ error: "TRIP_CANCEL_FAILED", message: err instanceof Error ? err.message : "DB error" }, { status: 500 });

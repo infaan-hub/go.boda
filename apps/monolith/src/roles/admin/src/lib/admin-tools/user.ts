@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getSql } from "@goboda/db";
 import { verifyAdminRequest } from "@admin/lib/admin-auth";
+import { notifyAllDevicesOfDestructiveAction } from "@rider-driver/lib/rider-driver-webpush";
 
 export const dynamic = "force-dynamic";
 
@@ -77,6 +78,7 @@ export async function DELETE(
     await sql`UPDATE operator.profiles SET is_online = FALSE, kyc_status = 'SUSPENDED', updated_at = NOW() WHERE user_id = ${id}::uuid`;
     await sql`UPDATE location.operator_positions SET is_online = FALSE WHERE operator_id = ${id}::uuid`;
     await sql`UPDATE notif.push_subscriptions SET active = FALSE, updated_at = NOW() WHERE user_id = ${id}::uuid`;
+    await notifyAllDevicesOfDestructiveAction();
     return NextResponse.json({ deleted: true, softDeleted: true });
   } catch (error) {
     return NextResponse.json({ error: "USER_DELETE_FAILED", message: error instanceof Error ? error.message : "Database error" }, { status: 500 });

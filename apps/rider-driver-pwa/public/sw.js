@@ -69,8 +69,29 @@ self.addEventListener("push", (event) => {
   const tag = data.tag || data.eventSubject || "goboda-rider-driver";
 
   event.waitUntil(
-    Promise.all([
-      self.registration.showNotification(title, {
+    (async () => {
+      const clients = await self.clients.matchAll({
+        type: "window",
+        includeUncontrolled: true,
+      });
+      const payload = {
+        title,
+        body,
+        url: targetUrl,
+        tag,
+        eventSubject: data.eventSubject,
+      };
+      const visibleClients = clients.filter(
+        (client) => client.visibilityState === "visible"
+      );
+      if (visibleClients.length > 0) {
+        for (const client of visibleClients) {
+          client.postMessage({ type: "GOBODA_PUSH_RECEIVED", payload });
+        }
+        return;
+      }
+
+      await self.registration.showNotification(title, {
         body,
         icon: "/rider-driver/icons/icon.svg",
         badge: "/rider-driver/icons/icon.svg",
@@ -79,18 +100,8 @@ self.addEventListener("push", (event) => {
         vibrate: [220, 100, 220, 100, 320],
         requireInteraction: data.eventSubject === "dispatch.offer_sent",
         data: { url: targetUrl, eventSubject: data.eventSubject || "rider-driver.push" },
-      }),
-      self.clients
-        .matchAll({ type: "window", includeUncontrolled: true })
-        .then((clientList) => {
-          for (const client of clientList) {
-            client.postMessage({
-              type: "GOBODA_PUSH_RECEIVED",
-              payload: { title, body, url: targetUrl, eventSubject: data.eventSubject },
-            });
-          }
-        }),
-    ])
+      });
+    })()
   );
 });
 

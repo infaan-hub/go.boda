@@ -30,6 +30,7 @@ import {
   Badge,
   Button,
   Card,
+  DeferredActionButton,
   EditorialScrollHero,
   ScrollReveal,
 } from "@goboda/ui";
@@ -1139,14 +1140,19 @@ export function CustomerHomeView({
                           <p className="mt-1 text-lg font-extrabold text-[#122927]">{formatTzs(activeTrip.fareTzs)}</p>
                         </div>
                       </div>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => void handleCancelTrip()}
+                      <DeferredActionButton
+                        onAction={handleCancelTrip}
+                        undoLabel={locale === "sw" ? "Tendua" : "Undo"}
+                        undoMessage={
+                          locale === "sw"
+                            ? "Ombi litasubiri kughairiwa"
+                            : "Request cancellation pending"
+                        }
                       >
-                        {locale === "sw" ? "Ghairi Ombi" : "Cancel Request"}
-                      </Button>
+                        {locale === "sw"
+                          ? "Shikilia kughairi ombi"
+                          : "Hold to cancel request"}
+                      </DeferredActionButton>
                     </div>
                   ) : activeTrip.status === TripStatus.COMPLETED_UNPAID ? (
                     <div className="space-y-4">
@@ -1318,9 +1324,20 @@ export function CustomerHomeView({
                         )}
                         {(activeTrip.status === TripStatus.ASSIGNED ||
                           activeTrip.status === TripStatus.ARRIVED_AT_PICKUP) && (
-                          <Button type="button" variant="outline" size="sm" onClick={() => void handleCancelTrip()} className="w-full">
-                            {locale === "sw" ? "Ghairi Safari" : "Cancel Trip"}
-                          </Button>
+                          <DeferredActionButton
+                            className="w-full"
+                            onAction={handleCancelTrip}
+                            undoLabel={locale === "sw" ? "Tendua" : "Undo"}
+                            undoMessage={
+                              locale === "sw"
+                                ? "Safari itasubiri kughairiwa"
+                                : "Trip cancellation pending"
+                            }
+                          >
+                            {locale === "sw"
+                              ? "Shikilia kughairi safari"
+                              : "Hold to cancel trip"}
+                          </DeferredActionButton>
                         )}
                       </div>
                     </>

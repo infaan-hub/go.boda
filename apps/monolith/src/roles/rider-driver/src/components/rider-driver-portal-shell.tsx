@@ -47,7 +47,7 @@ function RiderDriverPortalShellInner({
   const router = useRouter();
   const [sidebarOpen, setSidebarOpen] = React.useState(false);
 
-  const { snapshot, transport, toast, dismissToast } = useRiderDriverRealtime();
+  const { snapshot, transport } = useRiderDriverRealtime();
 
   const cleanPath =
     (pathname || "/rider-driver/shift").replace(/\/$/, "") || "/rider-driver/shift";
@@ -377,42 +377,6 @@ function RiderDriverPortalShellInner({
           ) : null}
         </div>
       </header>
-
-      {/* Live Realtime Instant Toast Notification Banner */}
-      {toast ? (
-        <div className="fixed right-4 top-16 z-40 w-[calc(100vw-2rem)] max-w-sm">
-          <div
-            className={cn(
-              "flex items-start justify-between gap-3 rounded-3xl border p-4 shadow-xl backdrop-blur",
-              toast.severity === "URGENT"
-                ? "border-[#A93232]/50 bg-[#A93232] text-white"
-                : "border-[#17645F]/35 bg-[#17645F] text-[#F3EEE8]"
-            )}
-          >
-            <Link
-              href={toast.url}
-              onClick={dismissToast}
-              className="flex-1 space-y-1"
-            >
-              <p className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-[#E6C99E]">
-                {locale === "sw" ? "ARIFA YA PAPO HAPO" : "INSTANT LIVE ALERT"}
-              </p>
-              <p className="text-sm font-extrabold leading-snug">
-                {toast.title}
-              </p>
-              <p className="text-xs opacity-90">{toast.body}</p>
-            </Link>
-            <button
-              type="button"
-              onClick={dismissToast}
-              aria-label="Dismiss notification"
-              className="rounded-full p-1 text-white/80 hover:bg-white/15 hover:text-white"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-        </div>
-      ) : null}
 
       {children}
     </div>

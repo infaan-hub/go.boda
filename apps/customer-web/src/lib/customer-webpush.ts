@@ -1,4 +1,4 @@
-import webpush from "web-push";
+import * as webpush from "web-push";
 import { metric } from "@vercel/functions";
 import { getSql } from "@goboda/db";
 
@@ -45,8 +45,15 @@ export interface WebPushDeliveryResult {
   removed: number;
 }
 
-export async function deliverWebPushToUser(
-  userId: string,
+type PushSubscriptionRow = {
+  id: string;
+  endpoint: string;
+  p256dh: string;
+  authKey: string;
+};
+
+async function deliverWebPushToSubscriptions(
+  rows: PushSubscriptionRow[],
   payload: WebPushPayload
 ): Promise<WebPushDeliveryResult> {
   const result: WebPushDeliveryResult = {
@@ -59,12 +66,6 @@ export async function deliverWebPushToUser(
   if (!ensureVapidConfigured()) return result;
 
   const sql = getSql(process.env.ADMIN_DATABASE_URL ?? process.env.PARTNER_DATABASE_URL ?? process.env.DATABASE_URL);
-  const rows = (await sql`
-    SELECT id, endpoint, p256dh, auth_key AS "authKey"
-    FROM notif.push_subscriptions
-    WHERE user_id = ${userId}::uuid AND active = TRUE
-  `) as Array<{ id: string; endpoint: string; p256dh: string; authKey: string }>;
-
   const pushPayload = JSON.stringify({
     title: payload.title,
     body: payload.body,
@@ -107,4 +108,50 @@ export async function deliverWebPushToUser(
     // ignore
   }
   return result;
+}
+
+export async function deliverWebPushToUser(
+  userId: string,
+  payload: WebPushPayload
+): Promise<WebPushDeliveryResult> {
+  const sql = getSql(process.env.ADMIN_DATABASE_URL ?? process.env.PARTNER_DATABASE_URL ?? process.env.DATABASE_URL);
+  const rows = (await sql`
+    SELECT id, endpoint, p256dh, auth_key AS "authKey"
+    FROM notif.push_subscriptions
+    WHERE user_id = ${userId}::uuid AND active = TRUE
+  `) as PushSubscriptionRow[];
+  return deliverWebPushToSubscriptions(rows, payload);
+}
+
+export async function deliverWebPushToAll(
+  payload: WebPushPayload
+): Promise<WebPushDeliveryResult> {
+  const sql = getSql(process.env.ADMIN_DATABASE_URL ?? process.env.PARTNER_DATABASE_URL ?? process.env.DATABASE_URL);
+  const rows = (await sql`
+    SELECT id, endpoint, p256dh, auth_key AS "authKey"
+    FROM notif.push_subscriptions
+    WHERE active = TRUE
+  `) as PushSubscriptionRow[];
+  return deliverWebPushToSubscriptions(rows, payload);
+}
+
+export async function notifyAllDevicesOfDestructiveAction(): Promise<void> {
+  try {
+    const result = await deliverWebPushToAll({
+      title: "Go.boda update",
+      body: "A change was completed in the app.",
+      url: "/",
+      tag: `goboda-action-${Date.now()}`,
+      eventSubject: "app.destructive_action",
+    });
+    if (result.failed > 0) {
+      console.error("Some destructive-action push notifications failed.", {
+        attempted: result.attempted,
+        delivered: result.delivered,
+        failed: result.failed,
+      });
+    }
+  } catch (error) {
+    console.error("Destructive-action push broadcast failed.", error);
+  }
 }

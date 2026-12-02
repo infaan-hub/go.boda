@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { Bike, CarFront, Heart, Loader2, MapPin, Save, Star, Trash2 } from "lucide-react";
-import { Badge, Button, Card, cn } from "@goboda/ui";
+import { Badge, Button, Card, cn, DeferredActionButton } from "@goboda/ui";
 import { PaymentMethod, TransportType } from "@goboda/shared-types";
 import { CustomerPortalShell } from "./customer-portal-shell";
 
@@ -234,9 +234,16 @@ export function CustomerProfileView({
                     <span className="text-sm font-semibold text-[#122927]">{p.label}</span>
                     <Badge tone="teal">{p.kind}</Badge>
                   </div>
-                  <button onClick={() => removePlace(p.id)} className="text-[#A93232] hover:text-[#8A2626]">
+                  <DeferredActionButton
+                    aria-label={sw ? "Shikilia kufuta eneo lililohifadhiwa" : "Hold to delete saved place"}
+                    className="min-w-0 px-2 text-xs"
+                    onAction={() => removePlace(p.id)}
+                    undoLabel={sw ? "Tendua" : "Undo"}
+                    undoMessage={sw ? "Eneo litasubiri kufutwa" : "Saved place deletion pending"}
+                  >
                     <Trash2 className="h-4 w-4" />
-                  </button>
+                    {sw ? "Shikilia kufuta" : "Hold to delete"}
+                  </DeferredActionButton>
                 </div>
               ))}
             </div>
@@ -259,9 +266,16 @@ export function CustomerProfileView({
                     <span className="text-xs text-[#17645F]/70">{f.operatorPlate}</span>
                     <Badge tone={f.transportType === "BODABODA" ? "teal" : "amber"}>{f.transportType}</Badge>
                   </div>
-                  <button onClick={() => removeFavorite(f.operatorId)} className="text-[#A93232] hover:text-[#8A2626]">
+                  <DeferredActionButton
+                    aria-label={sw ? "Shikilia kuondoa mpendwa" : "Hold to remove favorite"}
+                    className="min-w-0 px-2 text-xs"
+                    onAction={() => removeFavorite(f.operatorId)}
+                    undoLabel={sw ? "Tendua" : "Undo"}
+                    undoMessage={sw ? "Mpendwa atasubiri kuondolewa" : "Favorite removal pending"}
+                  >
                     <Trash2 className="h-4 w-4" />
-                  </button>
+                    {sw ? "Shikilia kuondoa" : "Hold to remove"}
+                  </DeferredActionButton>
                 </div>
               ))}
             </div>

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSql } from "@goboda/db";
 import { verifyCustomerRequest } from "@/lib/customer-auth";
+import { notifyAllDevicesOfDestructiveAction } from "@rider-driver/lib/rider-driver-webpush";
 
 export const dynamic = "force-dynamic";
 
@@ -35,6 +36,7 @@ export async function POST(
       SET is_busy = FALSE, active_trip_id = NULL
       WHERE active_trip_id = ${id}::uuid
     `;
+    await notifyAllDevicesOfDestructiveAction();
     return NextResponse.json({ cancelled: true });
   } catch (error) {
     return NextResponse.json(

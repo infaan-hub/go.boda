@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { Trash2, Save, Users } from "lucide-react";
-import { Button, Card } from "@goboda/ui";
+import { Button, Card, DeferredActionButton } from "@goboda/ui";
 
 interface UserRow { id: string; phone: string; name: string; role: string; createdAt: string; }
 
@@ -36,7 +36,6 @@ export default function AdminUsersPage() {
   };
 
   const remove = async (id: string) => {
-    if (!confirm("Delete this user?")) return;
     await fetch(`/api/ops/users/${id}`, { method: "DELETE" });
     await load();
   };
@@ -74,7 +73,15 @@ export default function AdminUsersPage() {
                     </select>
                   </td>
                   <td className="px-3 py-2">
-                    <button onClick={() => remove(u.id)} className="text-[#A93232] hover:text-[#8A2626]"><Trash2 className="h-4 w-4" /></button>
+                    <DeferredActionButton
+                      onAction={() => remove(u.id)}
+                      undoMessage="User deletion pending"
+                      aria-label={`Hold to delete user ${u.name}`}
+                      className="min-w-0 px-2 text-[10px]"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                      Hold to delete
+                    </DeferredActionButton>
                   </td>
                 </tr>
               ))}

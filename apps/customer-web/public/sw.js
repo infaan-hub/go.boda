@@ -76,22 +76,44 @@ self.addEventListener("fetch", (event) => {
 });
 
 self.addEventListener("push", (event) => {
-  const data = event.data ? event.data.json() : {};
+  let data = {};
+  try {
+    data = event.data ? event.data.json() : {};
+  } catch {
+    data = { body: event.data ? event.data.text() : "" };
+  }
   const title = data.title || "Go.boda";
   const body = data.body || "Your Unguja transport update is ready.";
+  const payload = {
+    title,
+    body,
+    url: data.url || "/",
+    tag: data.tag || data.eventSubject || "goboda-customer",
+    eventSubject: data.eventSubject,
+  };
   event.waitUntil(
     (async () => {
+      const clients = await self.clients.matchAll({
+        type: "window",
+        includeUncontrolled: true,
+      });
+      const visibleClients = clients.filter(
+        (client) => client.visibilityState === "visible"
+      );
+      if (visibleClients.length > 0) {
+        for (const client of visibleClients) {
+          client.postMessage({ type: "GOBODA_PUSH_RECEIVED", payload });
+        }
+        return;
+      }
+
       await self.registration.showNotification(title, {
         body,
         icon: "/icons/icon.svg",
         badge: "/icons/icon.svg",
-        tag: data.tag || data.eventSubject || "goboda-customer",
-        data: { url: data.url || "/" },
+        tag: payload.tag,
+        data: { url: payload.url },
       });
-      const clients = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-      for (const client of clients) {
-        client.postMessage({ type: "GOBODA_PUSH_RECEIVED", eventSubject: data.eventSubject });
-      }
     })()
   );
 });

@@ -13,7 +13,7 @@ import {
   Trash2,
   UserCheck,
 } from "lucide-react";
-import { Badge, Button, Card } from "@goboda/ui";
+import { Badge, Button, Card, DeferredActionButton } from "@goboda/ui";
 import { CustomerPortalShell } from "./customer-portal-shell";
 
 interface TrustedContactRow {
@@ -316,15 +316,17 @@ export function CustomerSafetyView({
                       <Share2 className="h-3.5 w-3.5" />
                       Share
                     </a>
-                    <button
-                      type="button"
+                    <DeferredActionButton
                       disabled={deletingId === c.id}
-                      onClick={() => void handleDelete(c.id)}
-                      className="rounded-full border border-[#A93232]/25 bg-[#FAF7F2] p-1.5 text-[#A93232] hover:bg-[#A93232]/10 disabled:opacity-50"
-                      aria-label="Delete trusted contact"
+                      onAction={() => handleDelete(c.id)}
+                      undoLabel={sw ? "Tendua" : "Undo"}
+                      undoMessage={sw ? "Mawasiliano yatasubiri kufutwa" : "Contact deletion pending"}
+                      aria-label={sw ? "Shikilia kufuta mtu wa kuaminika" : "Hold to delete trusted contact"}
+                      className="min-w-0 px-2 text-xs"
                     >
                       <Trash2 className="h-4 w-4" />
-                    </button>
+                      {sw ? "Shikilia kufuta" : "Hold to delete"}
+                    </DeferredActionButton>
                   </div>
                 </div>
               ))}

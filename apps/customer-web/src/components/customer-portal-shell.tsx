@@ -287,20 +287,6 @@ function CustomerPortalShellInner({
         </div>
       </header>
 
-      {realtime.toast && (
-        <div className="fixed bottom-4 right-4 z-50 max-w-sm rounded-2xl border border-[#17645F]/20 bg-[#FAF7F2] p-4 shadow-lg">
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <p className="text-sm font-bold text-[#122927]">{realtime.toast.title}</p>
-              <p className="mt-1 text-xs text-[#17645F]/80">{realtime.toast.body}</p>
-              <a href={realtime.toast.url} className="mt-2 inline-block text-xs font-bold text-[#17645F] underline">
-                {sw ? "Fungua" : "Open"}
-              </a>
-            </div>
-            <button type="button" onClick={realtime.dismissToast} className="text-[#17645F]/60 hover:text-[#17645F]">✕</button>
-          </div>
-        </div>
-      )}
       {children}
     </div>
   );

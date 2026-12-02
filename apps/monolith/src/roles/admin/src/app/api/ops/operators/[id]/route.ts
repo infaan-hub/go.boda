@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSql } from "@goboda/db";
 import { verifyAdminRequest } from "@admin/lib/admin-auth";
+import { notifyAllDevicesOfDestructiveAction } from "@rider-driver/lib/rider-driver-webpush";
 
 export const dynamic = "force-dynamic";
 
@@ -196,6 +197,7 @@ export async function DELETE(
       return NextResponse.json({ error: "OPERATOR_USER_NOT_FOUND" }, { status: 404 });
     }
 
+    await notifyAllDevicesOfDestructiveAction();
     return NextResponse.json({
       deleted: true,
       operatorId: id,

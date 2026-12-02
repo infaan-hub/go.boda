@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { dynaura } from "@goboda/ui";
 import type {
   RiderDriverRealtimeNotification,
   RiderDriverRealtimeSnapshot,
@@ -24,8 +25,6 @@ interface RiderDriverRealtimeContextValue {
   snapshot: RiderDriverRealtimeSnapshot | null;
   transport: RealtimeTransportMode;
   lastUpdatedAt: string | null;
-  toast: RiderDriverLiveToast | null;
-  dismissToast: () => void;
   refreshNow: () => Promise<void>;
   pushPermission: NotificationPermission | "unsupported";
   pushSubscribed: boolean;
@@ -89,7 +88,6 @@ export function RiderDriverRealtimeProvider({
   const [transport, setTransport] =
     React.useState<RealtimeTransportMode>("connecting");
   const [lastUpdatedAt, setLastUpdatedAt] = React.useState<string | null>(null);
-  const [toast, setToast] = React.useState<RiderDriverLiveToast | null>(null);
 
   const [pushPermission, setPushPermission] = React.useState<
     NotificationPermission | "unsupported"
@@ -106,38 +104,26 @@ export function RiderDriverRealtimeProvider({
   const sseRef = React.useRef<EventSource | null>(null);
 
   const showLiveNotification = React.useCallback(
-    async (item: RiderDriverLiveToast) => {
-      setToast(item);
+    (item: RiderDriverLiveToast) => {
       playSubtleAlertTone();
-      try {
-        if (
-          typeof window !== "undefined" &&
-          "Notification" in window &&
-          Notification.permission === "granted"
-        ) {
-          if ("serviceWorker" in navigator) {
-            const reg = await navigator.serviceWorker.getRegistration("/rider-driver/");
-            if (reg) {
-              await reg.showNotification(item.title, {
-                body: item.body,
-                icon: "/rider-driver/icons/icon.svg",
-                badge: "/rider-driver/icons/icon.svg",
-                tag: item.id,
-                data: { url: item.url },
-              });
-              return;
-            }
-          }
-          new Notification(item.title, {
-            body: item.body,
-            icon: "/rider-driver/icons/icon.svg",
-          });
-        }
-      } catch {
-        // Ignore OS notification errors when blocked
-      }
+      const showToast =
+        item.severity === "URGENT"
+          ? dynaura.error
+          : item.severity === "SUCCESS"
+            ? dynaura.success
+            : dynaura.info;
+      showToast({
+        title: item.title,
+        description: item.body,
+        duration: 7000,
+        queue: true,
+        button: {
+          title: locale === "sw" ? "Fungua" : "Open",
+          onClick: () => window.location.assign(item.url),
+        },
+      });
     },
-    []
+    [locale]
   );
 
   const applyIncomingSnapshot = React.useCallback(
@@ -184,8 +170,7 @@ export function RiderDriverRealtimeProvider({
         }
       }
 
-      const newest = brandNewNotifs[0];
-      if (newest) {
+      for (const newest of brandNewNotifs.reverse()) {
         const title =
           locale === "sw"
             ? newest.titleSw || newest.title
@@ -452,8 +437,29 @@ export function RiderDriverRealtimeProvider({
     };
 
     const handleSwMessage = (event: MessageEvent) => {
-      const data = event.data as { type?: string } | null;
+      const data = event.data as {
+        type?: string;
+        payload?: {
+          title?: string;
+          body?: string;
+          url?: string;
+          eventSubject?: string;
+          tag?: string;
+        };
+      } | null;
       if (data?.type === "GOBODA_PUSH_RECEIVED") {
+        if (
+          data.payload?.eventSubject === "app.destructive_action" &&
+          document.visibilityState === "visible"
+        ) {
+          showLiveNotification({
+            id: data.payload.tag ?? `push-${Date.now()}`,
+            title: data.payload.title ?? "Go.boda update",
+            body: data.payload.body ?? "A change was completed in the app.",
+            url: data.payload.url ?? "/rider-driver/notifications",
+            severity: "INFO",
+          });
+        }
         void refreshNow();
       }
     };
@@ -473,14 +479,7 @@ export function RiderDriverRealtimeProvider({
       }
       closeSockets();
     };
-  }, [enabled, applyIncomingSnapshot, refreshNow]);
-
-  // Auto-dismiss live toast after 7 seconds
-  React.useEffect(() => {
-    if (!toast) return;
-    const t = setTimeout(() => setToast(null), 7000);
-    return () => clearTimeout(t);
-  }, [toast]);
+  }, [enabled, applyIncomingSnapshot, refreshNow, showLiveNotification]);
 
   const enableWebPush = React.useCallback(async (): Promise<boolean> => {
     setPushBusy(true);
@@ -600,8 +599,6 @@ export function RiderDriverRealtimeProvider({
     snapshot,
     transport,
     lastUpdatedAt,
-    toast,
-    dismissToast: () => setToast(null),
     refreshNow,
     pushPermission,
     pushSubscribed,
@@ -626,8 +623,6 @@ export function useRiderDriverRealtime(): RiderDriverRealtimeContextValue {
       snapshot: null,
       transport: "offline",
       lastUpdatedAt: null,
-      toast: null,
-      dismissToast: () => {},
       refreshNow: async () => {},
       pushPermission: "unsupported",
       pushSubscribed: false,

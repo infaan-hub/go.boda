@@ -174,6 +174,27 @@ export async function deliverWebPushToAll(
   return sendToSubscriptions(subs, payload);
 }
 
+export async function notifyAllDevicesOfDestructiveAction(): Promise<void> {
+  try {
+    const result = await deliverWebPushToAll({
+      title: "Go.boda update",
+      body: "A change was completed in the app.",
+      url: "/",
+      tag: `goboda-action-${Date.now()}`,
+      eventSubject: "app.destructive_action",
+    });
+    if (result.failed > 0) {
+      console.error("Some destructive-action push notifications failed.", {
+        attempted: result.attempted,
+        delivered: result.delivered,
+        failed: result.failed,
+      });
+    }
+  } catch (error) {
+    console.error("Destructive-action push broadcast failed.", error);
+  }
+}
+
 export async function deliverWebPushToSegment(
   segment:
     | "ALL_OPERATORS"

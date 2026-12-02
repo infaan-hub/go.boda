@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getSql } from "@goboda/db";
 import { verifyAdminRequest } from "@/lib/admin-auth";
+import { notifyAllDevicesOfDestructiveAction } from "@/lib/admin-webpush";
 
 export const dynamic = "force-dynamic";
 
@@ -61,8 +62,15 @@ export async function DELETE(request: Request, context: { params: Promise<{ id: 
     const sql = getSql(process.env.ADMIN_DATABASE_URL ?? process.env.DATABASE_URL);
     const rows = await sql`SELECT user_id AS "userId" FROM operator.profiles WHERE id = ${id}::uuid LIMIT 1` as Array<{ userId: string }>;
     const userId = rows[0]?.userId;
-    await sql`DELETE FROM operator.profiles WHERE id = ${id}::uuid`;
-    if (userId) await sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
+    const deleted = await sql`
+      DELETE FROM operator.profiles
+      WHERE id = ${id}::uuid
+      RETURNING id
+    `;
+    if (deleted.length > 0) {
+      if (userId) await sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
+      await notifyAllDevicesOfDestructiveAction();
+    }
     return NextResponse.json({ deleted: true });
   } catch (err) {
     return NextResponse.json({ error: "RIDER_DELETE_FAILED", message: err instanceof Error ? err.message : "DB error" }, { status: 500 });

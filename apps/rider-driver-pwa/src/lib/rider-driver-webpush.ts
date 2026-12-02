@@ -1,4 +1,4 @@
-import webpush from "web-push";
+import * as webpush from "web-push";
 import { metric } from "@vercel/functions";
 import { getSql } from "@goboda/db";
 
@@ -141,6 +141,39 @@ export async function deliverWebPushToUser(
   `) as PushSubRow[];
 
   return sendToSubscriptions(subs, payload);
+}
+
+export async function deliverWebPushToAll(
+  payload: WebPushPayload
+): Promise<WebPushDeliveryResult> {
+  const sql = getSql(process.env.PARTNER_DATABASE_URL ?? process.env.DATABASE_URL);
+  const subs = (await sql`
+    SELECT id, user_id AS "userId", endpoint, p256dh, auth_key AS "authKey"
+    FROM notif.push_subscriptions
+    WHERE active = TRUE
+  `) as PushSubRow[];
+  return sendToSubscriptions(subs, payload);
+}
+
+export async function notifyAllDevicesOfDestructiveAction(): Promise<void> {
+  try {
+    const result = await deliverWebPushToAll({
+      title: "Go.boda update",
+      body: "A change was completed in the app.",
+      url: "/",
+      tag: `goboda-action-${Date.now()}`,
+      eventSubject: "app.destructive_action",
+    });
+    if (result.failed > 0) {
+      console.error("Some destructive-action push notifications failed.", {
+        attempted: result.attempted,
+        delivered: result.delivered,
+        failed: result.failed,
+      });
+    }
+  } catch (error) {
+    console.error("Destructive-action push broadcast failed.", error);
+  }
 }
 
 export async function deliverWebPushToSegment(

@@ -18,7 +18,7 @@ import {
   Star,
   XCircle,
 } from "lucide-react";
-import { Badge, Button, cn } from "@goboda/ui";
+import { Badge, Button, cn, dynaura } from "@goboda/ui";
 import { TransportType, formatTzs } from "@goboda/shared-types";
 import { RiderDriverPortalShell } from "./rider-driver-portal-shell";
 import { useRiderDriverRealtime } from "./rider-driver-realtime-provider";
@@ -91,7 +91,6 @@ function RiderDriverTripsContent({
   const [loading, setLoading] = React.useState(true);
   const [refreshing, setRefreshing] = React.useState(false);
   const [offerBusy, setOfferBusy] = React.useState(false);
-  const [statusNotice, setStatusNotice] = React.useState<string | null>(null);
 
   const loadTrips = React.useCallback(
     async (silent = false) => {
@@ -116,7 +115,6 @@ function RiderDriverTripsContent({
 
   const handleAcceptOffer = async (offerId: string) => {
     setOfferBusy(true);
-    setStatusNotice(null);
     try {
       const res = await fetch("/api/rider-driver/trip-action", {
         method: "POST",
@@ -125,10 +123,15 @@ function RiderDriverTripsContent({
       });
       if (!res.ok) {
         const err = (await res.json().catch(() => null)) as { message?: string } | null;
-        setStatusNotice(
-          err?.message ||
-            (sw ? "Ombi hili limechukuliwa tayari." : "This offer is no longer available.")
-        );
+        dynaura.error({
+          title:
+            err?.message ||
+            (sw
+              ? "Ombi hili limechukuliwa tayari."
+              : "This offer is no longer available."),
+          duration: 6000,
+          queue: true,
+        });
         await loadTrips(true);
         return;
       }
@@ -136,7 +139,11 @@ function RiderDriverTripsContent({
         tripId?: string;
       } | null;
       const tripId = accepted?.tripId;
-      setStatusNotice(sw ? "Safari imekubaliwa!" : "Trip accepted!");
+      dynaura.success({
+        title: sw ? "Safari imekubaliwa!" : "Trip accepted!",
+        duration: 5000,
+        queue: true,
+      });
       await loadTrips(true);
       if (tripId) {
         router.push(
@@ -150,7 +157,6 @@ function RiderDriverTripsContent({
 
   const handleDeclineOffer = async (offerId: string) => {
     setOfferBusy(true);
-    setStatusNotice(null);
     try {
       await fetch("/api/rider-driver/trip-action", {
         method: "POST",
@@ -158,9 +164,11 @@ function RiderDriverTripsContent({
         body: JSON.stringify({ action: "DECLINE_OFFER", offerId }),
       }).catch(() => null);
       await loadTrips(true);
-      setStatusNotice(
-        sw ? "Ombi limekataliwa." : "Offer declined."
-      );
+      dynaura.info({
+        title: sw ? "Ombi limekataliwa." : "Offer declined.",
+        duration: 5000,
+        queue: true,
+      });
     } finally {
       setOfferBusy(false);
     }
@@ -451,9 +459,6 @@ function RiderDriverTripsContent({
               <div className="text-xs text-[#17645F]/70">
                 {offer.distanceMeters}m • {offer.etaMinutes} min ETA
               </div>
-              {statusNotice ? (
-                <p className="text-xs text-[#17645F]/70">{statusNotice}</p>
-              ) : null}
               <div className="flex gap-2">
                 <Button
                   size="sm"

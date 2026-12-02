@@ -1,16 +1,13 @@
 "use client";
 
 import * as React from "react";
+import { dynaura } from "@goboda/ui";
 import type { CustomerRealtimeNotification, CustomerRealtimeSnapshot } from "@/lib/customer-realtime";
-
-export interface CustomerLiveToast { id: string; title: string; body: string; url: string; severity: "INFO" | "URGENT" | "SUCCESS"; }
 
 interface CustomerRealtimeContextValue {
   snapshot: CustomerRealtimeSnapshot | null;
   transport: "websocket" | "sse" | "connecting" | "offline";
   lastUpdatedAt: string | null;
-  toast: CustomerLiveToast | null;
-  dismissToast: () => void;
   refreshNow: () => Promise<void>;
   pushPermission: NotificationPermission | "unsupported";
   pushSubscribed: boolean;
@@ -46,24 +43,53 @@ export function CustomerRealtimeProvider({
   const [snapshot, setSnapshot] = React.useState<CustomerRealtimeSnapshot | null>(null);
   const [transport, setTransport] = React.useState<"websocket" | "sse" | "connecting" | "offline">("connecting");
   const [lastUpdatedAt, setLastUpdatedAt] = React.useState<string | null>(null);
-  const [toast, setToast] = React.useState<CustomerLiveToast | null>(null);
   const [pushPermission, setPushPermission] = React.useState<NotificationPermission | "unsupported">("default");
   const [pushSubscribed, setPushSubscribed] = React.useState(false);
   const [pushBusy, setPushBusy] = React.useState(false);
   const [pushError, setPushError] = React.useState<string | null>(null);
   const [vapidConfigured, setVapidConfigured] = React.useState(false);
+  const seenNotificationIdsRef = React.useRef(new Set<string>());
+  const initializedNotificationsRef = React.useRef(false);
 
   const applySnapshot = React.useCallback((snap: CustomerRealtimeSnapshot) => {
-    setSnapshot((prev) => {
-      if (prev && snap.notifications.length > 0) {
-        const prevIds = new Set(prev.notifications.map((n) => n.id));
-        const newest = snap.notifications.find((n) => !prevIds.has(n.id));
-        if (newest) {
-          setToast({ id: newest.id, title: (sw ? newest.titleSw ?? newest.title : newest.titleEn ?? newest.title), body: (sw ? newest.bodySw ?? newest.body : newest.bodyEn ?? newest.body), url: newest.url, severity: newest.severity });
-        }
+    const newNotifications = snap.notifications.filter(
+      (notification) => !seenNotificationIdsRef.current.has(notification.id)
+    );
+    for (const notification of snap.notifications) {
+      seenNotificationIdsRef.current.add(notification.id);
+    }
+
+    if (initializedNotificationsRef.current) {
+      for (const notification of newNotifications.reverse()) {
+        if (notification.read) continue;
+        const title = sw
+          ? notification.titleSw ?? notification.title
+          : notification.titleEn ?? notification.title;
+        const body = sw
+          ? notification.bodySw ?? notification.body
+          : notification.bodyEn ?? notification.body;
+        const showToast =
+          notification.severity === "URGENT"
+            ? dynaura.warning
+            : notification.severity === "SUCCESS"
+              ? dynaura.success
+              : dynaura.info;
+        showToast({
+          title,
+          description: body,
+          duration: 7000,
+          queue: true,
+          button: {
+            title: sw ? "Fungua" : "Open",
+            onClick: () => window.location.assign(notification.url),
+          },
+        });
       }
-      return snap;
-    });
+    } else {
+      initializedNotificationsRef.current = true;
+    }
+
+    setSnapshot(snap);
     setLastUpdatedAt(snap.timestamp);
     setPushSubscribed(snap.pushSubscriptionsCount > 0);
   }, [sw]);
@@ -90,6 +116,42 @@ export function CustomerRealtimeProvider({
       // ignore
     }
   }, [applySnapshot]);
+
+  React.useEffect(() => {
+    if (!("serviceWorker" in navigator)) return;
+
+    const handleServiceWorkerMessage = (event: MessageEvent) => {
+      const message = event.data as {
+        type?: string;
+        payload?: {
+          title?: string;
+          body?: string;
+          url?: string;
+          eventSubject?: string;
+        };
+      } | null;
+      if (message?.type !== "GOBODA_PUSH_RECEIVED") return;
+
+      if (
+        message.payload?.eventSubject === "app.destructive_action" &&
+        document.visibilityState === "visible"
+      ) {
+        dynaura.info({
+          title: message.payload.title ?? "Go.boda update",
+          description: message.payload.body ?? "A change was completed in the app.",
+          duration: 7000,
+          queue: true,
+        });
+      } else {
+        void refreshNow();
+      }
+    };
+
+    navigator.serviceWorker.addEventListener("message", handleServiceWorkerMessage);
+    return () => {
+      navigator.serviceWorker.removeEventListener("message", handleServiceWorkerMessage);
+    };
+  }, [refreshNow]);
 
   React.useEffect(() => {
     if (typeof window !== "undefined" && "Notification" in window) {
@@ -206,8 +268,6 @@ export function CustomerRealtimeProvider({
     snapshot,
     transport,
     lastUpdatedAt,
-    toast,
-    dismissToast: () => setToast(null),
     refreshNow,
     pushPermission,
     pushSubscribed,
@@ -230,8 +290,7 @@ export function useCustomerRealtime(): CustomerRealtimeContextValue {
   const ctx = React.useContext(CustomerRealtimeContext);
   if (!ctx) {
     return {
-      snapshot: null, transport: "offline", lastUpdatedAt: null, toast: null,
-      dismissToast: () => {}, refreshNow: async () => {},
+      snapshot: null, transport: "offline", lastUpdatedAt: null, refreshNow: async () => {},
       pushPermission: "unsupported", pushSubscribed: false, pushBusy: false, pushError: null,
       vapidConfigured: false, enableWebPush: async () => false, disableWebPush: async () => {},
       unreadCount: 0,

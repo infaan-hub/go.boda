@@ -7,7 +7,8 @@ import {
   isSupportedLocale,
   type SupportedLocale,
 } from "@goboda/i18n";
-import { PwaInstallBanner, PwaRegistrar } from "@goboda/ui";
+import { DynauraToaster, PwaInstallBanner, PwaRegistrar } from "@goboda/ui";
+import "@goboda/ui/dynaura.css";
 import "./globals.css";
 
 const anton = Anton({
@@ -52,6 +53,7 @@ export default async function RiderDriverRootLayout({
     <html lang={locale} className={`${anton.variable} ${jakarta.variable}`}>
       <body className="bg-[#F3EEE8] font-sans text-[#122927] antialiased">
         <NextIntlClientProvider locale={locale} messages={messages}>
+          <DynauraToaster />
           <PwaRegistrar swPath="/rider-driver/sw.js" />
           {children}
           <PwaInstallBanner
